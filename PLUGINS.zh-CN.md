@@ -6,7 +6,7 @@
 
 | 本地游戏仓库名 | 本次验证版本 | 注册入口 |
 | --- | --- | --- |
-| AzurLaneAutoScript-Headless | `98a92fe`，codex/plugin-framework | `python/alas_headless/core_plugin.py` |
+| AzurLaneAutoScript-Headless | `9666c11`，codex/plugin-framework | `python/alas_headless/core_plugin.py` |
 | AzurPromiliaAutoScript | `666fe75`，codex/apas-plugin-framework | `apas/core_plugin.py` |
 
 在 AutoScriptCore 目录按需运行一种安装方式。双游戏默认使用 `pwsh -File tools/setup-local.ps1`。只安装一个游戏可加 `-Games alas` 或 `-Games apas`。只使用本地扩展可加 `-Games none`。如需原游戏的专属网页，加 `-NativeWeb` 并安装 Node.js 22.12 以上。已有环境可在忽略提交的 `AutoScript.python.local` 中用一行指定专用 Python 的绝对路径。

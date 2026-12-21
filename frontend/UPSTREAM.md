@@ -8,6 +8,8 @@
 | ap/app/SidebarResizeHandle.tsx、ap/components/ModernRailResizeHandle.tsx | 原样复用侧栏、调度器的拖拽、双击和键盘调整 |
 | ap/components/MarqueeText.tsx、SegmentedControl.tsx | 原样复用标题组件与带键盘导航的分段选择器 |
 | ../autoscript_host/public/ap-palette.css | 原样复用 styles/modern-palette.css 的明暗主题变量 |
+| ../autoscript_host/public/host.css | 2026-12-21 对齐 styles/tokens.css 和 modern-fonts.css 的字体声明与渲染设置，日志从本机加载 JetBrains Mono NL |
+| ../autoscript_host/public/JetBrainsMonoNL-Regular.woff2 | 原样沿用 AP 前端 public 目录提供的字体，随附 [SIL OFL 1.1](../autoscript_host/public/JetBrainsMono-OFL-LICENSE) |
 | ../autoscript_host/public/ap-layout.css | 从 styles/layout.css 与 layout-modern-desktop.css 抽取任务树、长标题和两个调整把手的规则 |
 | ap/components/InstanceTabs.tsx | 保留 AP 状态图标，结合 ALAS 98a92fe 的可见区定位方式，改用共享队列状态和宿主回调。去掉 AP 账号增删及独立启动请求 |
 | ap/components/TaskNavTree.tsx | 沿用 AP 的搜索、任务分组和展开状态，读取插件面板和字段 |

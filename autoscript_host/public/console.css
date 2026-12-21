@@ -1,8 +1,8 @@
 .columns {
-  --rail: min(var(--custom-rail, 18.66rem), max(220px, 100% - 440px));
+  --rail: min(var(--custom-rail, 280px), max(220px, 100% - 440px));
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
-  gap: 0.94rem;
+  gap: 14px;
   height: 100%;
   min-height: 0;
 }
@@ -47,7 +47,7 @@
   text-align: center;
   align-items: center;
   gap: 0.04rem;
-  font-size: 0.82rem;
+  font-size: 12px;
 }
 .counts div + div {
   border-left: 1px solid var(--line);
@@ -57,32 +57,30 @@
   color: var(--muted);
 }
 .counts strong {
-  font:
-    700 1.75rem/1.14 'Segoe UI',
-    sans-serif;
+  font: 600 24px/1.2 var(--theme-font-sans);
 }
 .command button {
   width: 100%;
   height: 2.42rem;
-  font-size: 0.91rem;
+  font-size: 13px;
 }
 .command .icon {
-  font-size: 0.94rem;
+  font-size: 14px;
 }
 .summary {
   padding: 0.36rem 0.55rem 0.16rem 0.65rem;
 }
 .summary button:first-child {
-  font-size: 1.07rem;
+  font-size: 15px;
   padding: 0.15rem 0.24rem;
   gap: 0.28rem;
 }
 .summary .icon {
   color: var(--muted);
-  font-size: 0.92rem;
+  font-size: 14px;
 }
 .plan-title {
-  font-size: 0.84rem;
+  font-size: 13px;
   font-weight: 500;
   color: var(--muted);
   margin: 0.56rem 0.18rem -0.4rem;
@@ -145,24 +143,23 @@
   overflow-wrap: anywhere;
 }
 .task strong {
-  font-size: 0.94rem;
+  font-size: 13px;
+  line-height: 20px;
   font-weight: 600;
 }
 .task time {
   display: block;
-  font:
-    max(12px, 0.75rem) / 1.55 'Segoe UI',
-    sans-serif;
+  font: 12px/18px var(--theme-font-sans);
   color: var(--muted);
 }
 .task-state {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 12px;
   margin-left: auto;
   white-space: nowrap;
 }
 .task .icon {
-  font-size: 0.8rem;
+  font-size: 12px;
   color: var(--muted);
 }
 .right {
@@ -183,7 +180,7 @@
   background: var(--soft);
   box-shadow: 0 0.08rem 0.25rem #0000000a;
   padding: 0.58rem 0.8rem 0.32rem;
-  height: clamp(5.5rem, 12.4vh, 6.96rem);
+  height: clamp(86px, 12.4vh, 104px);
 }
 .metric:nth-last-child(-n + 2) {
   grid-column: span 2;
@@ -200,7 +197,7 @@
 .metric .line {
   gap: 0.28rem;
   color: var(--muted);
-  font-size: max(12px, 0.73rem);
+  font-size: 12px;
 }
 .metric .line > span:first-child,
 .metric strong,
@@ -211,7 +208,7 @@
   text-overflow: ellipsis;
 }
 .metric .icon {
-  font-size: 1.25rem;
+  font-size: 19px;
 }
 .metric[data-tone='green'] .icon {
   color: #429f64;
@@ -232,17 +229,17 @@
   color: #8072bf;
 }
 .metric strong {
-  font-size: 1.54rem;
+  font-size: 24px;
   letter-spacing: -0.025em;
   line-height: 1.35;
   margin: auto 0;
-  font-weight: 650;
+  font-weight: 600;
 }
 .metric:nth-last-child(-n + 2) strong {
-  font-size: 1.23rem;
+  font-size: 18px;
 }
 .metric small {
-  font-size: max(11px, 0.62rem);
+  font-size: 11px;
   border-top: 1px solid var(--line);
   padding-top: 0.29rem;
   line-height: 1.48;
@@ -276,7 +273,7 @@
   padding: 0.42rem 1.04rem;
   color: var(--muted);
   border-radius: 2rem;
-  font-size: 0.88rem;
+  font-size: 13px;
   white-space: nowrap;
   gap: 0.48rem;
 }
@@ -286,7 +283,7 @@
   font-weight: 500;
 }
 .segmented .icon {
-  font-size: 0.98rem;
+  font-size: 15px;
 }
 .toolbar {
   display: flex;
@@ -299,14 +296,14 @@
 .tool:last-child {
   width: auto;
   padding-inline: 0.35rem;
-  font-size: 0.96rem;
+  font-size: 14px;
   gap: 0.36rem;
 }
 .tool[aria-pressed='true'] {
   background: var(--line);
 }
 .toolbar input {
-  font-size: 0.82rem;
+  font-size: 12px;
   margin-right: auto;
   padding: 0.28rem 0.58rem;
   border: 1px solid var(--line);
@@ -323,18 +320,14 @@
 }
 .log,
 .entry {
-  font-size: 0.84rem;
+  font-size: 13px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .log {
   display: flex;
   gap: 0.76rem;
-  font:
-    0.8rem/1.7 'Cascadia Code',
-    Consolas,
-    'Microsoft YaHei',
-    monospace;
+  font: 12px/22px var(--theme-font-mono);
   padding: 0.27rem 0;
 }
 .log time {
@@ -364,15 +357,15 @@
   justify-content: center;
 }
 .empty .icon {
-  font-size: 1.5rem;
+  font-size: 23px;
 }
 .empty h3 {
-  font-size: 1.17rem;
+  font-size: 18px;
   margin: 1.35rem 0 0.53rem;
   font-weight: 500;
 }
 .empty p {
-  font-size: 0.92rem;
+  font-size: 14px;
   color: var(--muted);
 }
 .box {
@@ -407,11 +400,11 @@
   background: var(--soft);
   border-radius: 0.5rem;
   padding: 0.62rem;
-  font-size: 0.82rem;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .tile small {
-  font-size: 0.7rem;
+  font-size: 12px;
   color: inherit;
 }
 .tile.ok {
@@ -442,7 +435,7 @@
 }
 .field strong {
   font-weight: 500;
-  font-size: 0.96rem;
+  font-size: 14px;
 }
 .field input,
 .field select {
@@ -450,7 +443,7 @@
   background: var(--soft);
   padding: 0.48rem 0.7rem;
   border-radius: 0.54rem;
-  font-size: 0.9rem;
+  font-size: 14px;
   max-width: 45%;
   min-width: 0;
 }
@@ -487,7 +480,7 @@
 }
 .field small {
   margin-top: 0.18rem;
-  font-size: 0.8rem;
+  font-size: 12px;
 }
 #workspace:has(.editor) {
   overflow: hidden;
@@ -504,7 +497,7 @@
   padding: 0 0.22rem;
 }
 .fields > h2 {
-  font-size: 1.24rem;
+  font-size: 19px;
   margin: 0.1rem 0 0.85rem;
 }
 .fields .box {
@@ -516,7 +509,7 @@
   margin: 0 0.22rem;
   box-shadow: var(--elevation);
   justify-content: flex-end;
-  font-size: 0.87rem;
+  font-size: 13px;
 }
 .savebar small {
   margin-right: auto;
@@ -541,14 +534,14 @@
   overflow-wrap: anywhere;
 }
 .instance b {
-  font-size: 0.87rem;
+  font-size: 13px;
   font-weight: 500;
 }
 .actions {
   gap: 0.54rem;
 }
 .actions .icon {
-  font-size: 0.86rem;
+  font-size: 13px;
 }
 @media (max-width: 1140px) {
   .columns {
@@ -562,13 +555,13 @@
     padding: 0.48rem 0.55rem 0.25rem;
   }
   .metric .icon {
-    font-size: 1.03rem;
+    font-size: 15px;
   }
   .metric .line {
-    font-size: 0.78rem;
+    font-size: 12px;
   }
   .metric small {
-    font-size: 0.68rem;
+    font-size: 11px;
   }
   .metrics {
     gap: 0.39rem;
@@ -606,18 +599,18 @@
     display: none;
   }
   .task time {
-    font-size: 0.66rem;
+    font-size: 12px;
   }
   .metric {
     height: 5.4rem;
   }
   .segmented button {
     padding: 0.44rem 0.58rem;
-    font-size: 0.81rem;
+    font-size: 12px;
     gap: 0.24rem;
   }
   .segmented .icon {
-    font-size: 0.85rem;
+    font-size: 13px;
   }
   .toolbar {
     gap: 0.2rem;
@@ -651,7 +644,7 @@
     padding: 0.54rem 0;
   }
   .counts strong {
-    font-size: 1.5rem;
+    font-size: 23px;
   }
   .summary {
     padding: 0;
@@ -667,7 +660,7 @@
     padding: 0.3rem 0.8rem;
   }
   .task time {
-    font-size: 0.78rem;
+    font-size: 12px;
   }
   .right {
     display: block;
@@ -696,7 +689,7 @@
     padding: 0.52rem 0.75rem;
   }
   .savebar small {
-    font-size: 0.76rem;
+    font-size: 12px;
   }
   .instance {
     grid-template-columns: 1fr 1fr;
@@ -742,7 +735,7 @@
   margin-bottom: 0.46rem;
 }
 .policy strong {
-  font-size: 1.29rem;
+  font-size: 19px;
 }
 .instance > div:first-child > .icon {
   float: left;
@@ -750,7 +743,7 @@
   border-radius: 0.68rem;
   background: var(--soft);
   margin-right: 0.68rem;
-  font-size: 1.3rem;
+  font-size: 20px;
 }
 @media (max-width: 760px) {
   .policy {

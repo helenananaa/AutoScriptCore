@@ -45,6 +45,40 @@ try {
     if (page.viewportSize().width > 900) await search.clear()
   }
   page.setDefaultTimeout(4500)
+  // Reproduce the likely 150% scale of the AP reference, including its desktop frame.
+  // Its approximately 1280 x 910 CSS content area must not be mistaken for a 1924px viewport.
+  for (const scale of [1, 1.25, 1.5]) {
+    const desktop = await browser.newPage({
+      viewport: { width: 1280, height: 910 },
+      deviceScaleFactor: scale,
+      colorScheme: 'light',
+    })
+    desktop.on('pageerror', (err) => errors.push(err.message))
+    await desktop.goto(base)
+    await expect(desktop.locator('.scheduler')).toBeVisible()
+    await desktop.evaluate(() => document.fonts.ready)
+    for (const width of [1280, 1706, 1924]) {
+      await desktop.setViewportSize({ width, height: 910 })
+      const sizes = await desktop.evaluate(() => {
+        const pixels = (selector) => document.querySelector(selector).getBoundingClientRect().width
+        const font = (selector) => getComputedStyle(document.querySelector(selector)).fontSize
+        return [
+          devicePixelRatio,
+          pixels('aside'),
+          pixels('.scheduler'),
+          font('nav a'),
+          font('.task strong'),
+          font('.log'),
+        ]
+      })
+      expect(sizes).toEqual([scale, 240, 280, '14px', '13px', '12px'])
+      expect(await desktop.evaluate(() => document.fonts.check('12px "JetBrains Mono"'))).toBe(true)
+      if (process.env.PREVIEW && scale === 1.5 && width !== 1924) {
+        await desktop.screenshot({ path: join(process.env.PREVIEW, 'Windows-' + width + '.png') })
+      }
+    }
+    await desktop.close()
+  }
   await page.setViewportSize({ width: 1924, height: 1367 })
   await page.goto(base)
   await expect(page.locator('.scheduler')).toBeVisible()

@@ -137,11 +137,7 @@ def test_confirmed_native_save_and_conflict(tmp_path, key):
         if key == "C":
             assert not get()["writable"]
             host.node.pause(key)
-            host.hubs["alas"].at(0).state(-1)
-            # Original ALAS hub has a short state cache after a queue change.
-            import time
-
-            time.sleep(0.7)
+            # The selected account must be editable immediately, even with a cached queue view.
         doc = get()
         assert doc["writable"]
         field = next(
