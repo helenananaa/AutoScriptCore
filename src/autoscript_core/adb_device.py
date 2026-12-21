@@ -6,7 +6,6 @@ import re
 import subprocess
 from collections.abc import Callable, Sequence
 
-
 _SERIAL_PATTERN = re.compile(r"^[A-Za-z0-9_.:-]+$")
 
 

@@ -6,9 +6,9 @@ import math
 import os
 import subprocess
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any
 
 
 class RuntimeCommandError(RuntimeError):
@@ -28,13 +28,13 @@ class RuntimeExecutionPolicy:
         if not isinstance(self.allow_read_only, bool) or not isinstance(
             self.allow_runtime_mutation, bool
         ):
-            raise ValueError("runtime execution policy switches must be booleans")
+            raise ValueError("runtime execution policy switches must be booleans")  # noqa: TRY004 - v1 API
 
 
 @dataclass(frozen=True)
 class RuntimeCommandSpec:
     label: str
-    argv: Tuple[str, ...]
+    argv: tuple[str, ...]
     timeout_seconds: float = 30.0
     mutating: bool = False
     environment: Mapping[str, str] = field(default_factory=dict)
@@ -54,9 +54,9 @@ class RuntimeCommandSpec:
         ):
             raise ValueError("runtime command timeout must be positive")
         if not isinstance(self.mutating, bool):
-            raise ValueError("runtime command mutation flag must be boolean")
+            raise ValueError("runtime command mutation flag must be boolean")  # noqa: TRY004 - v1 API
         if not isinstance(self.environment, Mapping):
-            raise ValueError("runtime command environment must be a mapping")
+            raise ValueError("runtime command environment must be a mapping")  # noqa: TRY004 - v1 API
         for key, value in self.environment.items():
             if not isinstance(key, str) or not key or not isinstance(value, str):
                 raise ValueError("runtime command environment is malformed")
@@ -101,16 +101,16 @@ class RuntimeCommandExecutor:
             raise ValueError("runtime command output limit is too small")
         self.policy = policy
         self.maximum_output_bytes = maximum_output_bytes
-        self._processes: Dict[str, subprocess.Popen] = {}
+        self._processes: dict[str, subprocess.Popen] = {}
 
     def _authorize(self, spec: RuntimeCommandSpec) -> None:
         if spec.mutating and not self.policy.allow_runtime_mutation:
             raise RuntimeMutationRefused(
-                "runtime mutation is disabled: {0}".format(spec.label)
+                f"runtime mutation is disabled: {spec.label}"
             )
         if not spec.mutating and not self.policy.allow_read_only:
             raise RuntimeMutationRefused(
-                "read-only runtime commands are disabled: {0}".format(spec.label)
+                f"read-only runtime commands are disabled: {spec.label}"
             )
 
     @staticmethod
@@ -184,7 +184,7 @@ class RuntimeCommandExecutor:
 
     def stop_owned(
         self, process: RuntimeOwnedProcess, timeout_seconds: float = 30.0
-    ) -> Optional[int]:
+    ) -> int | None:
         owned = self._processes.get(process.handle_id)
         if owned is None or owned.pid != process.pid:
             raise RuntimeCommandError("runtime process is not owned by this executor")

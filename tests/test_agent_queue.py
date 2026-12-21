@@ -4,6 +4,7 @@ import json
 from dataclasses import replace
 
 import pytest
+
 from autoscript_core.agent.demo import Clock, ExampleGame, timeline
 from autoscript_core.agent.model import (
     AgentError,
