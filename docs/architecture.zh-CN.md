@@ -2,7 +2,18 @@
 
 [回到首页](../README.md) · [当前单机部署](../LOCAL_HOST.zh-CN.md) · [游戏插件 SDK v2](../SDK_V2.zh-CN.md)
 
-**本文是架构提案，跨机调度尚未实现。** 本文约定未来的职责、故障处理和验收条件。当前版本只有本机宿主，不能按下图直接组网。
+**实现状态**　仓库已提供独立主控与自治节点，保留原单机入口。部署命令见[集群操作手册](cluster.zh-CN.md)。本页记录设计目标、已验证范围与待验证条件。
+
+| 阶段 | 当前实现与验证 |
+| --- | --- |
+| P1 | 独立进程和 standalone 启动器。已验证 Master 退出后 Node 保持运行。 |
+| P2 | 双向 TLS、证书登记和撤销、协议版本、节点清单及心跳。已拒绝错误身份、协议、额度和重放。 |
+| P3 | SQLite 存储、启动核验、事件去重补传、离线暂停与待核实回执。已验证主控停止和节点强制退出。 |
+| P4 | WebUI 节点选择、资源、事件、远程配置、只读试算、操作结果和迁移，TUI 提供节点标识和实例工作台。 |
+| P5 | 固定容量与首次归属、匹配备用实例、交接后提升版本。已在 Windows 与 Ubuntu WSL2 之间迁移模拟果园。 |
+| P6 | systemd 模板、Windows 服务宿主和安装脚本。已验证 WSL 用户服务故障拉起与 Windows 服务编译、配置检查。未实际注册 Windows 服务或重启整机。 |
+
+当前使用固定归属。限时租约、自动故障接管、跨主控容灾及任意账号的环境复制未实现。
 
 ## 设计目标
 
@@ -11,7 +22,7 @@
 - 每台执行机拥有维持已授权任务所需的代码、配置、时钟、队列和状态。
 - 同一游戏账号在任何时刻最多有一个获准执行的节点。仅凭心跳超时不能判断原账号已经退出。
 
-### 今天的进程边界
+### 兼容单机模式的进程边界
 
 [本机入口](../autoscript_host/__main__.py) 只监听 `127.0.0.1`。[宿主](../autoscript_host/service.py) 加载插件、绑定实例并启动 [调度线程](../src/autoscript_core/agent/runtime.py)。WebUI 和 TUI 关闭后，宿主仍能运行。宿主正常退出时，非演示节点会停止分配新会话并请求交接。进程崩溃时，仍有可能留下运行中的子进程或模拟器。
 
@@ -51,7 +62,7 @@ flowchart TB
 - **Master**：只运行管理服务与界面，可以不安装游戏、ADB 或模拟器。
 - **Node**：只运行执行服务、所需插件和设备驱动，可以没有桌面界面。节点主动连接已配对的 Master。
 
-这里的名称是目标部署角色。当前命令行的 `--node` 参数接收本机节点配置文件，不代表已经有独立的远程 Node 服务。
+用 `python -m autoscript_host.cluster` 选择上述角色。原命令 `python -m autoscript_host --node` 继续接收本机节点配置文件，保持单机宿主行为。
 
 ## 断线与恢复
 
@@ -89,7 +100,7 @@ Master 用稳定的账号标识维护唯一归属。账号标识须能区分游�
 
 ## 节点通信与数据边界
 
-[SDK v2](../autoscript_host/sdk_v2.py) 继续用于 Node 进程内的插件接入。Master 与 Node 使用独立版本的通信协议，传输结构化数据和有限的操作请求。Python 回调、文件句柄和原生 hub 留在 Node。下列是协议设计约束，消息名、传输库和超时参数待实现阶段确定。
+[SDK v2](../autoscript_host/sdk_v2.py) 继续用于 Node 进程内的插件接入。Master 与 Node 使用独立版本的通信协议，传输结构化数据和有限的操作请求。Python 回调、文件句柄和原生 hub 留在 Node。当前使用[带长度前缀的 TLS 消息](../autoscript_host/cluster/transport.py)，每轮由 Node 发起。下面列出设计约束。
 
 | 数据 | 处理规则 |
 | --- | --- |
@@ -119,4 +130,4 @@ Master 用稳定的账号标识维护唯一归属。账号标识须能区分游�
 | P5 全局分配 | 账号独占、容量分配与安全迁移 | 断网、重启、迁移中断均不能导致双开或额度重复分配 |
 | P6 服务化 | Windows 服务、Linux systemd、启动核验与本地停机 | 进程被终止、整机重启后可恢复，未核实会话持续保留占用 |
 
-第一阶段应先用无设备插件验证两个进程的独立生命周期，再接入 [ALAS](https://github.com/helenananaa/AzurLaneAutoScript-Headless) 和 [APAS](https://github.com/helenananaa/AzurPromiliaAutoScript)。游戏项目继续维护各自的驱动和业务规则。跨机注册、归属、同步与故障恢复由 AutoScriptCore 维护。
+双进程已通过无设备插件和以下游戏模拟插件验证。相关项目包括 [ALAS](https://github.com/helenananaa/AzurLaneAutoScript-Headless) 和 [APAS](https://github.com/helenananaa/AzurPromiliaAutoScript)。游戏项目继续维护各自的驱动和业务规则。跨机注册、归属、同步与故障恢复由 AutoScriptCore 维护。

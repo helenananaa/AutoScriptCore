@@ -378,7 +378,8 @@ summary .icon {
   font-size: 14px;
 }
 #node,
-#device {
+#device,
+#cluster-node {
   color: var(--secondary);
   gap: 0.44rem;
   flex: none;
@@ -397,25 +398,26 @@ summary .icon {
   font-size: 12px;
   color: var(--muted);
 }
-#device {
+#device,
+#cluster-node {
   padding: 4px 8px;
   max-width: 16rem;
   min-width: 0;
   flex: 0 1 auto;
 }
-#device > span:nth-child(2) {
+:is(#device, #cluster-node) > span:nth-child(2) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#device[aria-expanded='true'] {
+:is(#device, #cluster-node)[aria-expanded='true'] {
   background: var(--soft);
   color: var(--ink);
 }
-#device[aria-expanded='true'] .icon:last-child {
+:is(#device, #cluster-node)[aria-expanded='true'] .icon:last-child {
   transform: rotate(180deg);
 }
-#devices {
+:is(#devices, #cluster-options) {
   position: fixed;
   inset: auto;
   margin: 0;
@@ -433,10 +435,10 @@ summary .icon {
     0 12px 34px #00000016;
   font-size: 13px;
 }
-[data-dark] #devices {
+[data-dark] :is(#devices, #cluster-options) {
   box-shadow: 0 8px 32px #0005;
 }
-#devices button {
+:is(#devices, #cluster-options) button {
   display: grid;
   width: 100%;
   grid-template-columns: 16px minmax(0, 1fr) 16px;
@@ -449,16 +451,16 @@ summary .icon {
   overflow-wrap: anywhere;
   border-radius: 8px;
 }
-#devices button[aria-selected='true'] {
+:is(#devices, #cluster-options) button[aria-selected='true'] {
   background: var(--active);
   color: var(--ink);
   font-weight: 600;
 }
-#devices button:focus-visible {
+:is(#devices, #cluster-options) button:focus-visible {
   outline: 1px solid var(--muted);
   outline-offset: -1px;
 }
-#devices button:hover {
+:is(#devices, #cluster-options) button:hover {
   color: var(--ink);
 }
 option {
@@ -719,7 +721,8 @@ dialog::backdrop {
   #node span:nth-child(2) {
     max-width: 7rem;
   }
-  #device {
+  #device,
+  #cluster-node {
     max-width: 48%;
     padding-inline: 4px;
   }

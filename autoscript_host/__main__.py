@@ -16,6 +16,10 @@ from .service import configured, serve_host
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "cluster":
+        from .cluster.__main__ import main as cluster_main
+
+        return cluster_main(argv[1:])
     if argv and argv[0] == "plugins":
         from .plugins import main as plugins_main
 

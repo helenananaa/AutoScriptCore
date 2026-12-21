@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/host.css" />
     <link rel="stylesheet" href="/console.css" />
     <link rel="stylesheet" href="/workspace.css" />
+    <link rel="stylesheet" href="/cluster.css" />
     <script type="module" src="/host.js"></script>
   </head>
   <body>
@@ -41,6 +42,8 @@
       <div class="desk">
         <div id="scope">
           <div id="parents">
+            <button id="cluster-node" type="button" aria-label="选择节点" popovertarget="cluster-options" aria-haspopup="listbox" aria-expanded="false" hidden></button>
+            <div id="cluster-options" popover="auto" role="listbox" aria-label="节点列表"></div>
             <button id="node" title="查看节点与设备"></button>
             <button id="device" type="button" aria-label="选择设备" popovertarget="devices"
               aria-haspopup="listbox" aria-expanded="false" aria-controls="devices" disabled></button>
@@ -58,6 +61,7 @@
             <button id="capacity" title="查看槽位分配"></button>
           </div>
         </div>
+        <div id="connection" hidden></div>
         <div id="notice" role="status" hidden></div>
         <main id="workspace">
           <div id="context" hidden></div>

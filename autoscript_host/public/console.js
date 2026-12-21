@@ -227,9 +227,11 @@ function editor(doc, row, load, isActive, saveState, canPreview = false) {
 }
 
 function plugins(data, isActive) {
-  $('#context').textContent = data.manage
-    ? '启停在下次启动生效，当前队列保持不变。'
-    : '当前为只读。使用本机命令管理插件，或启动服务时加 --manage-plugins。'
+  $('#context').textContent = data.cluster
+    ? '插件由各执行节点在本机安装和授权。'
+    : data.manage
+      ? '启停在下次启动生效，当前队列保持不变。'
+      : '当前为只读。使用本机命令管理插件，或启动服务时加 --manage-plugins。'
   const cards = data.plugins.map((p) => {
     const card = box(null, 'plugin')
     const left = el('div', null, 'left')
@@ -274,6 +276,10 @@ function plugins(data, isActive) {
     if (data.manage && (p.available || p.enabled)) card.append(b)
     return card
   })
+  if (data.cluster) {
+    body.replaceChildren(...cards)
+    return
+  }
   const guide = box('安装本机插件')
   guide.append(
     el('p', '仅安装你信任的本地代码。打开项目目录，在终端执行以下命令，安装后默认禁用。'),

@@ -8,3 +8,13 @@ __pycache__/
 /build/
 *.egg-info/
 /frontend/node_modules/
+# Local Master/Node identities, private state and logs
+**/identity.key
+**/identity.crt
+**/master.crt
+**/cluster.sqlite3*
+**/service.lock
+**/service.log
+/.cluster*/
+/cluster-state/
+/deploy/*.exe

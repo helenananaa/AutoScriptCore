@@ -1,0 +1,23 @@
+[Unit]
+Description=AutoScriptCore %i
+After=network.target
+StartLimitIntervalSec=120
+StartLimitBurst=6
+
+[Service]
+Type=simple
+WorkingDirectory=%h/AutoScriptCore
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUTF8=1
+Environment=PYTHONPATH=%h/AutoScriptCore/src
+ExecStart=%h/AutoScriptCore/.venv/bin/python -m autoscript_host.cluster %i --home %h/.local/state/autoscript/%i
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=360
+KillMode=process
+SendSIGKILL=no
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

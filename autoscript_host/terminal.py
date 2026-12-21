@@ -133,7 +133,7 @@ class Dashboard(App):
             if self.packet:
                 self.selected = self.table.cursor_row
             self.packet = packet
-            mode = "模拟演示" if packet["demo"] else "本机托管"
+            mode = "集群" if packet.get("cluster") else "模拟演示" if packet["demo"] else "本机托管"
             label.update(
                 Text(
                     (
@@ -150,9 +150,9 @@ class Dashboard(App):
                     datetime.fromtimestamp(row["wake_at"]).strftime("%H:%M:%S") if row["wake_at"] else "—"
                 )
                 self.table.add_row(
-                    Text(row["name"]),
+                    Text((row.get("node_id", "") + " · " if row.get("node_id") else "") + row["name"]),
                     row["game"].upper(),
-                    PHASES[row["phase"]],
+                    "离线" if row.get("online") is False else PHASES[row["phase"]],
                     MODES[row["mode"]],
                     str(row["position"] or "—"),
                     wake,

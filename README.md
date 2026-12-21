@@ -4,7 +4,9 @@
 
 [快速体验](#快速体验) · [生态项目](#生态项目) · [插件开发](SDK_V2.zh-CN.md) · [Master 与自治节点设计](docs/architecture.zh-CN.md) · [GPL-3.0-only](LICENSE)
 
-**当前支持单机多游戏调度。** 关闭浏览器或终端不会停止后台宿主。跨机管理、断线自治和账号迁移处于设计阶段。
+**可以选择单机宿主或独立的 Master 与 Node。** 集群模式下，执行端保存本地计划并持有设备锁。主控断开后，已授权的节点继续工作。当前已用 Windows 和 WSL2 验证模拟账号交接。两台物理机和真实账号迁移仍需单独验证。
+
+[Windows + WSL2 双节点演示](AutoScript-Cluster.cmd) · [部署、配对与恢复](docs/cluster.zh-CN.md) · [架构及验收范围](docs/architecture.zh-CN.md)
 
 ![AutoScriptCore 公共工作台，展示两款游戏、多个模拟账号、任务队列、资源及运行日志](docs/overview.png)
 
@@ -47,9 +49,20 @@ uv pip install --python $python -r requirements-host.txt .
 
 ## 调度架构
 
-当前 [LocalAgent](src/autoscript_core/agent/node.py) 在一台机器上维护共享队列。只有注册到同一节点的实例才共享槽位。释放槽位前必须核验上一个会话已经退出。遇到无法确认的占用，节点会保留记录，等待核对。
+单机模式的 [LocalAgent](src/autoscript_core/agent/node.py) 在一台机器上维护共享队列。只有注册到同一节点的实例才共享槽位。释放槽位前必须核验上一个会话已经退出。遇到无法确认的占用，节点会保留记录，等待核对。
 
-[Master 与自治执行节点提案](docs/architecture.zh-CN.md) 规划了三个层级。Master 管理跨机分配和账号归属，Node 持有本地队列与设备，游戏插件执行具体任务。设计优先保证断线期间既有计划可以继续，并避免失联账号在另一台机器上重复启动。文档包含拓扑图、故障处理、重连顺序和六阶段验收条件。
+集群模式中，[Master](autoscript_host/cluster/master.py) 持有账号归属与全局容量，[Node](autoscript_host/cluster/agent.py) 独立运行本地队列，游戏插件执行具体任务。失联保留归属，迁移需要源节点先确认释放，目标默认暂停。
+
+准备好上面的 Python 环境和 OpenSSL 后，可以在仓库根目录启动果园双进程演示。打开 [Master 工作台](http://127.0.0.1:25670/)，退出 Master 后再独立停止 Node。
+
+```powershell
+$root = Join-Path $env:LOCALAPPDATA "AutoScript\standalone"
+& $python -m autoscript_host.cluster standalone --home $root
+# Ctrl+C 只停止 Master
+& $python -m autoscript_host.cluster stop --home "$root\node"
+```
+
+另有 [Windows 与 WSL2 联调入口](tools/cluster_demo.py)，在默认端口空闲时双击 `AutoScript-Cluster.cmd` 即可使用。两种演示请分开运行。详情见[集群手册](docs/cluster.zh-CN.md)。
 
 ## 开发与许可
 

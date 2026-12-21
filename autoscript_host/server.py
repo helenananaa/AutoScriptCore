@@ -89,9 +89,12 @@ def create_app(host, port, *, api_only=False):
     async def invalid(request, exc):
         return JSONResponse({"message": "无法读取或保存，请重新载入并核对实例状态"}, 409)
 
-    catalog = {r["id"]: r["name"] for r in host.registry.catalog() if r["id"] in host.plugins}
+    cluster = getattr(host, "cluster", False)
+    catalog = (
+        {} if cluster else {r["id"]: r["name"] for r in host.registry.catalog() if r["id"] in host.plugins}
+    )
 
-    devices = host.devices()
+    devices = {} if cluster else host.devices()
     policy = None
     if host.node is not None:
         current = host.node.policy
@@ -104,6 +107,8 @@ def create_app(host, port, *, api_only=False):
 
     @app.get("/api/overview")
     def overview():
+        if cluster:
+            return host.public()
         return {
             **host.public(),
             "session": host.session,
@@ -118,8 +123,25 @@ def create_app(host, port, *, api_only=False):
     def instance(key: str, section: str):
         return host.instance(key, section)
 
+    if cluster:
+
+        @app.get("/api/events/{node}")
+        def events(node: str, after: int = 0):
+            return host.events(node, after)
+
     @app.get("/api/plugins")
     def plugins():
+        if cluster:
+            games = host.public()["games"]
+            return dict(
+                cluster=True,
+                manage=False,
+                loaded=list(games),
+                plugins=[
+                    dict(id=k, name=v, version="SDK 2", api=2, bundled=False, available=True, enabled=True)
+                    for k, v in games.items()
+                ],
+            )
         registry = Registry(host.registry.root, v2=host.registry.v2)
         return {
             "plugins": registry.catalog(),
@@ -143,8 +165,9 @@ def create_app(host, port, *, api_only=False):
 
     @app.post("/api/{operation}")
     async def command(operation: str, request: Request):
-        if operation not in {"demo", "settings", "plugins", "preview", "control"} or (
-            operation == "control" and host.controls is None
+        if (operation != "move" or not cluster) and (
+            operation not in {"demo", "settings", "plugins", "preview", "control"}
+            or (operation == "control" and host.controls is None)
         ):
             return JSONResponse({"message": "未知操作"}, 404)
         if (
@@ -168,6 +191,13 @@ def create_app(host, port, *, api_only=False):
                 raise ValueError
         except (ValueError, RecursionError):
             return JSONResponse({"message": "请确认操作"}, 422)
+        if operation == "move":
+            from .cluster.master import migrate
+
+            require_fields(data, {"source", "target", "epoch"})
+            return await run_in_threadpool(
+                migrate, host.store, data["source"], data["target"], int(data["epoch"])
+            )
         if operation == "plugins":
             return await run_in_threadpool(update, data)
         if operation in ("settings", "preview"):

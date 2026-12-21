@@ -2,11 +2,17 @@ import { $, button, el, icon } from './ui.js'
 
 // The browser supplies the top layer and outside-click dismissal. Options stay in
 // the document so they share AP's palette, focus styles and type scale.
-export function devicePicker(onSelect) {
-  const trigger = $('#device')
-  const list = $('#devices')
+export function devicePicker(
+  onSelect,
+  triggerId = '#device',
+  listId = '#devices',
+  symbol = 'Smartphone',
+  all = true,
+) {
+  const trigger = $(triggerId)
+  const list = $(listId)
   const caption = el('span')
-  trigger.append(icon('Smartphone'), caption, icon('ChevronDown'))
+  trigger.append(icon(symbol), caption, icon('ChevronDown'))
   let selected = 0
   const open = () => list.matches(':popover-open')
   function position() {
@@ -65,10 +71,11 @@ export function devicePicker(onSelect) {
   }
   return (devices, current) => {
     if (open()) list.hidePopover()
-    const options = ['', ...new Set(Object.values(devices))]
+    const options = [...new Set(Object.values(devices))]
+    if (all) options.unshift('')
     selected = Math.max(0, options.indexOf(current))
-    trigger.disabled = options.length === 1
-    caption.textContent = current || '全部设备'
+    trigger.disabled = options.length <= (all ? 1 : 0)
+    caption.textContent = current || (all ? '全部设备' : '暂无节点')
     trigger.title = caption.textContent
     list.replaceChildren(
       ...options.map((value, index) => {
@@ -80,7 +87,7 @@ export function devicePicker(onSelect) {
         option.setAttribute('role', 'option')
         option.tabIndex = -1
         option.setAttribute('aria-selected', String(index === selected))
-        option.append(icon(value ? 'Smartphone' : 'MonitorSmartphone'), el('span', value || '全部设备'))
+        option.append(icon(value ? symbol : 'MonitorSmartphone'), el('span', value || '全部设备'))
         if (index === selected) option.append(icon('Check'))
         return option
       }),

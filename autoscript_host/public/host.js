@@ -17,6 +17,7 @@ import { createDashboard, phases, modes, progress } from './dashboard.js'
 import { icon } from './ui.js'
 import { devicePicker } from './device-picker.js'
 import { pageRenderer, showPreview } from './workspace.js'
+import { clusterScope, fleet } from './cluster.js'
 let workspace, pageId, renderPage, navKey
 const body = $('#body')
 const nav = {
@@ -84,12 +85,18 @@ glyphButton('#profiles', 'Settings2', () => go('queue'))
 $('#node').onclick = () => go('devices')
 $('#capacity').onclick = () => go('queue')
 const renderDevice = devicePicker(selectDevice)
+const renderNode = clusterScope((name) => {
+  const candidates = data.profiles.filter((p) => p.node_id === name)
+  const target = candidates.find((p) => p.game === row?.game) || candidates[0]
+  if (target && target.id !== row?.id) go('overview', target.id)
+})
 $('#native').append(icon('ExternalLink'))
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') hideMenu()
 })
 
 function url(page, id = row?.id) {
+  if (!id && data?.cluster && page === 'devices') return '#nodes/devices'
   return page === 'plugins' ? '#plugins' : '#' + id + '/' + page
 }
 function go(page, id) {
@@ -120,12 +127,15 @@ function selectProfile(id) {
     return go('page/' + pageId, id)
   go(['settings', 'overview', 'stats', 'logs', 'history'].includes(view) ? view : 'overview', id)
 }
+function localProfiles() {
+  return data.profiles.filter((p) => !data.cluster || p.node_id === row?.node_id)
+}
 function visibleProfiles() {
-  return data.profiles.filter((p) => !scope || data.devices[p.id] === scope)
+  return localProfiles().filter((p) => !scope || data.devices[p.id] === scope)
 }
 function selectDevice(next) {
   if (next === scope) return
-  const candidates = data.profiles.filter((p) => !next || data.devices[p.id] === next)
+  const candidates = localProfiles().filter((p) => !next || data.devices[p.id] === next)
   const target = candidates.find((p) => p.id === row?.id) || candidates[0]
   if (target?.id !== row?.id && !canLeave()) return
   scope = next
@@ -164,6 +174,8 @@ for (const target of ['#games', '#profiles-list']) {
 }
 function renderScope() {
   $('#mode').textContent = data.demo ? '模拟演示' : data.observe ? '本机观测' : '本机托管'
+  if (data.cluster) $('#mode').textContent = row?.simulation ? '节点演示' : '多节点托管'
+  renderNode(data, row)
   const available = visibleProfiles()
   const games = [...new Set(available.map((p) => p.game))]
   const group = available.filter((p) => p.game === row?.game)
@@ -172,12 +184,15 @@ function renderScope() {
     const focusGame = $('#games').contains(document.activeElement)
     scopeKey = key
     $('#node').replaceChildren(icon('Server'), el('span', '本机 · ' + data.node), icon('ChevronRight'))
-    renderDevice(data.devices, scope)
+    renderDevice(Object.fromEntries(localProfiles().map((p) => [p.id, data.devices[p.id]])), scope)
     $('#games').replaceChildren(
       ...games.map((game) => {
         const b = button(data.games[game], () => {
           const matches = visibleProfiles().filter((p) => p.game === game)
-          selectProfile((matches.find((p) => p.id === remembered.get(game)) || matches[0]).id)
+          selectProfile(
+            (matches.find((p) => p.id === remembered.get((row?.node_id || '') + ':' + game)) || matches[0])
+              .id,
+          )
         })
         b.setAttribute('aria-pressed', String(game === row?.game))
         if (data.native[game]) {
@@ -233,7 +248,7 @@ function renderNav() {
   $('#system-nav').replaceChildren(
     ...items
       .slice(2)
-      .filter(([id]) => row || id === 'plugins')
+      .filter(([id]) => row || id === 'plugins' || (data.cluster && id === 'devices'))
       .map(link),
   )
 }
@@ -310,8 +325,11 @@ function queueButton(p, large = false, packet) {
   const operation = resume ? 'resume' : 'pause'
   const b = button(label, () => command(p, operation, label), large ? 'primary' : 'secondary')
   b.prepend(icon(resume ? 'Play' : 'Pause'))
-  const permission = p.queue_control && packet?.actions.find((a) => a.id === operation)
-  const disabled = ['blocked', 'draining'].includes(p.phase) || (data.demo && p.phase === 'failed')
+  const permission = !p.simulation && p.queue_control && packet?.actions.find((a) => a.id === operation)
+  const disabled =
+    (p.node_id && (p.pending.length || (resume && (!p.online || !p.can_resume)))) ||
+    ['blocked', 'draining'].includes(p.phase) ||
+    (data.demo && p.phase === 'failed')
   b.disabled = pending || broken || data.closing || disabled || (permission && !permission.enabled)
   if (permission && !permission.enabled) b.dataset.reason = permission.reason
   if (disabled) b.title = '请等待交接完成或核实实例状态'
@@ -345,13 +363,26 @@ async function command(p, action, label) {
 
 function renderFleet() {
   const devices = view === 'devices'
-  const profiles = visibleProfiles()
+  const profiles = data.cluster ? [...data.profiles] : visibleProfiles()
   const order = (p) =>
     p.position || (['starting', 'busy', 'draining', 'idle', 'blocked'].includes(p.phase) ? 0 : 1000)
   if (!devices) profiles.sort((a, b) => order(a) - order(b))
-  const key = JSON.stringify([view, profiles, data.used, pending, broken])
+  const key = JSON.stringify([
+    view,
+    profiles,
+    data.used,
+    pending,
+    broken,
+    data.nodes,
+    data.operations,
+    data.migrations,
+  ])
   if (listKey === key) return
   listKey = key
+  if (data.cluster && devices) {
+    body.replaceChildren(fleet(data, (id) => go('overview', id)))
+    return
+  }
   const card = box(devices ? '节点 · ' + data.node : '账号队列', 'fleet')
   card.append(
     el(
@@ -396,7 +427,7 @@ function renderFleet() {
     const item = el('article', null, 'instance')
     const name = el('div')
     name.append(
-      el('strong', devices ? data.devices[p.id] : p.name),
+      el('strong', p.node_id ? p.node_id + ' · ' + p.name : devices ? data.devices[p.id] : p.name),
       el(
         'small',
         devices && p.name.startsWith(data.games[p.game])
@@ -405,7 +436,15 @@ function renderFleet() {
       ),
     )
     const status = el('div')
-    status.append(el('b', phases[p.phase], p.phase), el('small', progress(p)))
+    status.append(
+      el('b', phases[p.phase], p.phase),
+      el(
+        'small',
+        p.node_id
+          ? [p.online ? '' : '离线快照', p.ownership, progress(p)].filter(Boolean).join(' · ')
+          : progress(p),
+      ),
+    )
     const mode = el('div', modes[p.mode])
     if (p.priority != null) mode.append(el('small', '优先级 ' + p.priority))
     const actions = el('div', null, 'actions')
@@ -435,7 +474,7 @@ async function refresh(active, initial = false) {
   try {
     const packet = await api('overview')
     if (!valid()) return
-    if (session && packet.session !== session) {
+    if (session && packet.session !== session && (!packet.cluster || drafts.size || saving || pending)) {
       for (const b of body.querySelectorAll('.command button,.actions button')) b.disabled = true
       broken = true
       info('服务已切换，请刷新浏览器后再操作。', true)
@@ -448,11 +487,13 @@ async function refresh(active, initial = false) {
     const v2 = (p) => p && data.plugin_api?.[p.game] === 2
     if (initial) {
       view =
-        route === '#plugins' || !data.profiles.length
-          ? 'plugins'
-          : Object.hasOwn(titles, page)
-            ? page
-            : 'overview'
+        data.cluster && !data.profiles.length
+          ? 'devices'
+          : route === '#plugins' || !data.profiles.length
+            ? 'plugins'
+            : Object.hasOwn(titles, page)
+              ? page
+              : 'overview'
       row =
         data.profiles.find((p) => p.id === key) ||
         data.profiles.find((p) => p.id === row?.id) ||
@@ -472,14 +513,31 @@ async function refresh(active, initial = false) {
           view = 'page'
           pageId = requested
         }
-        remembered.set(row.game, row.id)
+        remembered.set((row.node_id || '') + ':' + row.game, row.id)
       }
       if (!route || (route !== '#plugins' && key !== row?.id)) {
         route = url(view)
         history.replaceState(null, '', route)
       }
-    } else row = data.profiles.find((p) => p.id === row?.id)
+    } else {
+      row = data.profiles.find((p) => p.id === row?.id)
+      if (data.cluster && !row && data.profiles.length) {
+        return load()
+      }
+    }
     renderScope()
+    if (data.cluster && view === 'settings' && !initial) {
+      const locked =
+        !row?.online ||
+        row?.ownership !== '已分配' ||
+        data.nodes.find((n) => n.id === row?.node_id)?.maintenance
+      if ($('.savebar')) $('.savebar').inert = locked
+      if (locked) info('节点失联或归属变更，已保留草稿。重连后请核对配置。', true)
+      else if (broken) info()
+      broken = locked
+      timer = setTimeout(() => refresh(active), 2000)
+      return
+    }
     const path = row ? 'instance/' + row.id + '/' : ''
     const [snapshot, doc, registry, packetV2] = await Promise.all([
       ['overview', 'stats', 'logs', 'history'].includes(view) ? api(path + 'state') : null,
@@ -532,6 +590,7 @@ async function refresh(active, initial = false) {
         workspace?.preview,
       )
       if (showPanel) showPanel(schema.panels.find((p) => p.name === selectedTask))
+      if (data.cluster) timer = setTimeout(() => refresh(active), 2000)
       return
     } else if (view === 'plugins') {
       $('#context').hidden = false
