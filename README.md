@@ -1,12 +1,10 @@
 # AutoScriptCore
 
-让多个游戏账号共用一台机器的运行资源。AutoScriptCore 负责排队、分配槽位和安全交接，游戏插件负责判断任务、操作设备和核验结果。WebUI 与 TUI 共用同一份运行状态和配置。
+AutoScriptCore 是一个多游戏、多账号调度框架。你可以在同一个工作台里管理节点、设备、游戏和账号，查看各节点的队列与日志。游戏通过 SDK v2 提供任务、配置和执行逻辑，共用框架的 WebUI 与 TUI。
 
-[快速体验](#快速体验) · [生态项目](#生态项目) · [插件开发](SDK_V2.zh-CN.md) · [Master 与自治节点设计](docs/architecture.zh-CN.md) · [GPL-3.0-only](LICENSE)
+[快速体验](#快速体验) · [双节点演示](#双节点演示) · [生态项目](#生态项目) · [插件开发](SDK_V2.zh-CN.md) · [架构设计](docs/architecture.zh-CN.md) · [GPL-3.0-only](LICENSE)
 
-**可以选择单机宿主或独立的 Master 与 Node。** 集群模式下，执行端保存本地计划并持有设备锁。主控断开后，已授权的节点继续工作。当前已用 Windows 和 WSL2 验证模拟账号交接。两台物理机和真实账号迁移仍需单独验证。
-
-[Windows + WSL2 双节点演示](AutoScript-Cluster.cmd) · [部署、配对与恢复](docs/cluster.zh-CN.md) · [架构及验收范围](docs/architecture.zh-CN.md)
+**主控断线后，执行节点仍可继续已授权的计划。** 集群模式下，Master 分配账号和容量，Node 在本地运行队列并持有设备锁。重连后，节点补传保留的事件。失联期间账号仍归原节点，其他节点不会自动接管。
 
 ![AutoScriptCore 公共工作台，展示两款游戏、多个模拟账号、任务队列、资源及运行日志](docs/overview.png)
 
@@ -22,6 +20,16 @@
 两个项目都可独立使用。接入统一队列时，请先确认客户端包含对应的 `core_plugin_v2.py` 和 `requirements-core.txt`。APAS 的 [v2 入口](https://github.com/helenananaa/AzurPromiliaAutoScript/blob/279f9c40a82cb3e9276751bb6272cf59cb3bb29f/apas/core_plugin_v2.py) 已公开。ALAS 联调使用的适配器位于 `python/alas_headless/core_plugin_v2.py`，公开的 `main` 在 `570eb74` 时尚未包含它。详见[接入与版本说明](PLUGINS.zh-CN.md)。
 
 ## 快速体验
+
+| 想体验什么 | 启动方式 | 工作台 |
+| --- | --- | --- |
+| 单机管理、配置与试算 | 按下方步骤启动内置果园插件 | [单机工作台](http://127.0.0.1:25570/) |
+| 在 Windows 上分开运行主控和执行端 | [单机双进程](#单机双进程)，需要 OpenSSL | [主控工作台](http://127.0.0.1:25670/) |
+| 在 Windows 与 WSL2 之间迁移模拟账号 | [双节点演示](#双节点演示)，需要 WSL2 和 OpenSSL | [节点与设备](http://127.0.0.1:25670/#windows.farm/devices) |
+
+后两种模式共用默认端口，请分开运行。
+
+### 单机果园
 
 只需本仓库、Git 和 [uv](https://github.com/astral-sh/uv)。以下命令适用于 Windows PowerShell，在仓库内创建独立的 Python 3.11 环境。首次安装需要下载依赖。演示不需要游戏账号、模拟器或 Node.js。
 
@@ -40,6 +48,22 @@ uv pip install --python $python -r requirements-host.txt .
 
 同一终端再次启动时，直接运行最后一行。新开终端时，先在仓库根目录重新定义 `$python`。在另一个终端运行 `.\.venv\Scripts\python.exe -m autoscript_host --tui` 可连接同一服务。用 Ctrl+C 停止后台宿主。
 
+### 双节点演示
+
+先完成上面的 Windows Python 环境安装。默认使用 Ubuntu-22.04 WSL2，需启用 systemd 用户服务和 localhost 转发，且 WSL 的 `/usr/bin/python3` 能导入 FastAPI 和 Uvicorn。两端都需要 OpenSSL。详见[环境与部署手册](docs/cluster.zh-CN.md)。
+
+在仓库根目录运行 `.\AutoScript-Cluster.cmd`，启动器会在 WSL2 中运行 Master 和一个 Node，在 Windows 中运行另一个 Node。每个节点有一个槽位。演示使用模拟账号，无需安装游戏，也不会注册 Windows 系统服务。
+
+1. 打开[节点与设备](http://127.0.0.1:25670/#windows.farm/devices)，确认 `windows` 和 `wsl` 都在线。
+2. 在持有果园账号的节点上点击迁移。源节点确认会话退出后，目标节点获得执行权并保持暂停。核对设置后，点击加入队列。迁移只转交执行权，登录态、存档和本地配置留在原机。
+3. 在 PowerShell 中依次执行下面的命令，观察主控恢复后节点的状态和事件记录。
+
+```powershell
+.\AutoScript-Cluster.cmd --stop-master  # 工作台暂时不可用，两个节点继续运行
+.\AutoScript-Cluster.cmd                # 重启主控，复用已有身份和计划
+.\AutoScript-Cluster.cmd --stop         # 查看结果后，停止整个演示
+```
+
 ## 接入游戏
 
 - **安装与版本**　按[插件指南](PLUGINS.zh-CN.md)准备相邻的客户端仓库和共享环境。上面的果园示例使用独立环境。游戏端还需要各自的依赖与已核验的核心库。
@@ -51,7 +75,9 @@ uv pip install --python $python -r requirements-host.txt .
 
 单机模式的 [LocalAgent](src/autoscript_core/agent/node.py) 在一台机器上维护共享队列。只有注册到同一节点的实例才共享槽位。释放槽位前必须核验上一个会话已经退出。遇到无法确认的占用，节点会保留记录，等待核对。
 
-集群模式中，[Master](autoscript_host/cluster/master.py) 持有账号归属与全局容量，[Node](autoscript_host/cluster/agent.py) 独立运行本地队列，游戏插件执行具体任务。失联保留归属，迁移需要源节点先确认释放，目标默认暂停。
+集群模式中，[Node](autoscript_host/cluster/agent.py) 主动通过双向 TLS 连接 [Master](autoscript_host/cluster/master.py)。用户在工作台发出暂停请求后，如果节点离线，主控会保留待送达的请求。只有节点确认会话已退出，才能确认暂停。紧急情况下，可在执行机上[直接暂停节点](docs/cluster.zh-CN.md#故障与操作语义)。
+
+### 单机双进程
 
 准备好上面的 Python 环境和 OpenSSL 后，可以在仓库根目录启动果园双进程演示。打开 [Master 工作台](http://127.0.0.1:25670/)，退出 Master 后再独立停止 Node。
 
@@ -62,7 +88,15 @@ $root = Join-Path $env:LOCALAPPDATA "AutoScript\standalone"
 & $python -m autoscript_host.cluster stop --home "$root\node"
 ```
 
-另有 [Windows 与 WSL2 联调入口](tools/cluster_demo.py)，在默认端口空闲时双击 `AutoScript-Cluster.cmd` 即可使用。两种演示请分开运行。详情见[集群手册](docs/cluster.zh-CN.md)。
+### 部署与验证范围
+
+| 阶段 | 已实现 | 验证情况 |
+| --- | --- | --- |
+| P1–P3 | 进程拆分、证书配对、计划持久化、命令去重与事件补传 | [协议测试](integration/test_cluster.py)和[故障演练](integration/cluster_wsl.py)覆盖主控中断、节点重启和重连 |
+| P4–P5 | 多节点工作台、远程配置、容量限制和账号交接 | [浏览器测试](integration/cluster_browser.py)覆盖工作台交互，已在 Windows 与 WSL2 间迁移模拟果园账号 |
+| P6 | [systemd 模板](deploy/autoscript@.service)与 [Windows 服务安装脚本](deploy/install-service.ps1) | 已验证 WSL 用户服务故障重启，以及 Windows 服务宿主编译和配置检查 |
+
+Windows 和 WSL2 共用一台物理机。当前尚未验证两台独立物理机之间的真实账号迁移、Windows 服务注册或整机重启恢复。部署前请阅读[服务部署步骤](docs/cluster.zh-CN.md#服务部署)和[架构验收说明](docs/architecture.zh-CN.md)。
 
 ## 开发与许可
 
