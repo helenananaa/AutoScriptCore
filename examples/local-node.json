@@ -1,0 +1,33 @@
+{
+  "schema": "alas-headless.node/v1",
+  "node": "home-pc",
+  "policy": {
+    "slots": 1,
+    "min_session": 120,
+    "max_session": 1800,
+    "prewarm": 60,
+    "idle_release": 300,
+    "start_timeout": 900,
+    "drain_timeout": 300
+  },
+  "profiles": [
+    {
+      "id": "Blue-A",
+      "game": "alas",
+      "account": "azur-01",
+      "mode": "queued",
+      "priority": 50,
+      "enabled": false,
+      "options": { "bundle": "D:\\GameNodes\\blue-a\\bundle" }
+    },
+    {
+      "id": "mumu-3",
+      "game": "apas",
+      "account": "promilia-01",
+      "mode": "queued",
+      "priority": 50,
+      "enabled": false,
+      "options": { "index": 3 }
+    }
+  ]
+}

@@ -78,6 +78,29 @@ def verify(args, scratch):
             check=True,
         )
         env["ALAS_TEST_ROOT"] = str(native)
+    from client_patches import EXPORTS, shim
+
+    # For already migrated checkouts, use the pre-migration ALAS sources
+    # for the compatibility record, not another copy of the installed wheel.
+    migrated = all(
+        (root / path).read_text(encoding="utf-8") == shim(path)
+        for root in (alas / "python/alas_headless", apas / "autoscript")
+        for path in EXPORTS
+    )
+    if migrated:
+        old = scratch / "baseline"
+        for name in ("__init__", "model", "node", "state", "demo"):
+            path = f"alas_headless/agent/{name}.py"
+            (old / path).parent.mkdir(exist_ok=True, parents=True)
+            (old / path).write_bytes(
+                subprocess.check_output(
+                    ["git", "show", f"d6210e328e38efa72bdffdedce27518ef10285c2:python/{path}"],
+                    cwd=args.alas,
+                    env=env,
+                )
+            )
+        (old / "alas_headless/__init__.py").touch()
+        env["PYTHONPATH"] = str(old)
     env["OLD_TOKEN"] = subprocess.check_output(
         [
             sys.executable,
@@ -114,17 +137,27 @@ with example(Path(os.environ['OLD_JOURNAL'])).open() as node:
         env=env,
         check=True,
     )
-    patcher = ROOT / "tools/client_patches.py"
-    subprocess.run(
-        [sys.executable, str(patcher), "--alas", str(alas), "--apas", str(apas), "--out", str(scratch)],
-        cwd=scratch,
-        env=env,
-        check=True,
-    )
-    for path in (alas, apas):
-        patch = str(scratch / f"{path.name}-core.patch")
-        subprocess.run(["git", "apply", "--check", patch], cwd=path, env=env, check=True)
-        subprocess.run(["git", "apply", patch], cwd=path, env=env, check=True)
+    if not migrated:
+        patcher = ROOT / "tools/client_patches.py"
+        subprocess.run(
+            [
+                sys.executable,
+                str(patcher),
+                "--alas",
+                str(alas),
+                "--apas",
+                str(apas),
+                "--out",
+                str(scratch),
+            ],
+            cwd=scratch,
+            env=env,
+            check=True,
+        )
+        for path in (alas, apas):
+            patch = str(scratch / f"{path.name}-core.patch")
+            subprocess.run(["git", "apply", "--check", patch], cwd=path, env=env, check=True)
+            subprocess.run(["git", "apply", patch], cwd=path, env=env, check=True)
     launcher = Path.home() / ".codex/run-pytest.py"
     pytest = [sys.executable, str(launcher)] if os.name == "nt" else [sys.executable, "-m", "pytest"]
     selected = [
