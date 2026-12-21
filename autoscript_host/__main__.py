@@ -23,6 +23,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="AutoScript 本机控制台 · 只监听 127.0.0.1")
     parser.add_argument("--plugins-dir", type=Path)
     parser.add_argument(
+        "--sdk-v2",
+        action="append",
+        default=[],
+        choices=("alas", "apas"),
+        help="显式选择内置插件的 core_plugin_v2 模块，可重复指定",
+    )
+    parser.add_argument(
         "--manage-plugins", action="store_true", help="允许网页切换已安装插件，下次启动生效"
     )
     source = parser.add_mutually_exclusive_group(required=True)

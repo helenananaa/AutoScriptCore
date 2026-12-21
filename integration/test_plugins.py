@@ -76,7 +76,7 @@ def test_manifest_checks_and_snapshot(tmp_path):
     script = tmp_path / "plugin.py"
     script.write_text("raise RuntimeError()", encoding="utf8")
     for patch in [
-        {"api": 2},
+        {"api": 3},
         {"api": True},
         {"version": "latest"},
         {"id": "../xx"},

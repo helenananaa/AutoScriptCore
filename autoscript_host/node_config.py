@@ -19,7 +19,7 @@ def state_directory():
 
 def configured(args, plugins=None):
     if plugins is None:
-        plugins = Registry(getattr(args, "plugins_dir", None)).active()
+        plugins = Registry(getattr(args, "plugins_dir", None), v2=getattr(args, "sdk_v2", ())).active()
     try:
         doc = document(Path(args.node))
         require(

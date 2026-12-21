@@ -1,12 +1,13 @@
 # AutoScriptCore
 
-本机多游戏自动化框架。宿主管理一个共享队列，WebUI 和 TUI 共用实例、任务配置、日志和运行记录。游戏插件实现驱动、任务逻辑和展示数据，可以单独提供专属页面。
+本机多游戏自动化框架。宿主管理一个共享队列，WebUI 和 TUI 共用实例、任务配置、日志和运行记录。游戏插件实现驱动、任务逻辑和展示数据。SDK v2 使用公共工作台，v1 保留兼容入口。
 
 ## 试用
 
 配套环境已就绪时，双击 [AutoScript.cmd](AutoScript.cmd) 启动本机模拟服务。浏览器访问 [本机总览](http://127.0.0.1:25570/)，在顶部按设备、游戏和账号切换工作区。[AutoScript-TUI.cmd](AutoScript-TUI.cmd) 连接同一服务。未指定实机模式时，内置演示不启动游戏或访问设备。
 
 - [AzurPilot 组件来源与构建](frontend/UPSTREAM.md) 记录直接复用的源码、适配范围与许可证。
+- [宿主插件 SDK v2.0.0](SDK_V2.zh-CN.md) 定义工作台、组件、试算和权限，附[独立验收脚本](tools/test-plugin-v2.ps1)。
 - [安装和编写插件](PLUGINS.zh-CN.md) 介绍游戏接入、配置协议和启停方式。
 - [本机操作手册](LOCAL_HOST.zh-CN.md) 介绍观测、预检、托管授权和异常恢复。
 - [果园示例](examples/orchard/plugin.py) 只提供 Python 和清单，可以独立试用。

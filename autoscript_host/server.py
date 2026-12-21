@@ -108,6 +108,7 @@ def create_app(host, port, *, api_only=False):
             **host.public(),
             "session": host.session,
             "games": catalog,
+            "plugin_api": {game: plugin.version_api for game, plugin in host.plugins.items()},
             "native": native,
             "devices": devices,
             "policy": policy,
@@ -119,7 +120,7 @@ def create_app(host, port, *, api_only=False):
 
     @app.get("/api/plugins")
     def plugins():
-        registry = Registry(host.registry.root)
+        registry = Registry(host.registry.root, v2=host.registry.v2)
         return {
             "plugins": registry.catalog(),
             "revision": registry.revision,
@@ -132,7 +133,7 @@ def create_app(host, port, *, api_only=False):
         if command["action"] not in ("disable", "enable"):
             raise AgentError("网页仅可切换已安装插件")
         with management:
-            registry = Registry(host.registry.root)
+            registry = Registry(host.registry.root, v2=host.registry.v2)
             registry.update(command["action"], command["id"], command["revision"])
             return plugins()
 
@@ -142,7 +143,7 @@ def create_app(host, port, *, api_only=False):
 
     @app.post("/api/{operation}")
     async def command(operation: str, request: Request):
-        if operation not in {"demo", "settings", "plugins"}:
+        if operation not in {"demo", "settings", "plugins", "preview"}:
             return JSONResponse({"message": "未知操作"}, 404)
         if (
             request.headers.get("x-alas-session") != host.session
@@ -156,7 +157,7 @@ def create_app(host, port, *, api_only=False):
             return JSONResponse({"message": "请使用 JSON"}, 415)
         raw = bytearray()
         async for chunk in request.stream():
-            if len(raw) + len(chunk) > (16384 if operation == "settings" else 2048):
+            if len(raw) + len(chunk) > (16384 if operation in ("settings", "preview") else 2048):
                 return JSONResponse({"message": "请求过大"}, 413)
             raw.extend(chunk)
         try:
@@ -167,9 +168,10 @@ def create_app(host, port, *, api_only=False):
             return JSONResponse({"message": "请确认操作"}, 422)
         if operation == "plugins":
             return await run_in_threadpool(update, data)
-        if operation == "settings":
+        if operation in ("settings", "preview"):
             require_fields(data, {"id", "revision", "changes"})
-            return await run_in_threadpool(host.save, data["id"], data["revision"], data["changes"])
+            handler = host.preview if operation == "preview" else host.save
+            return await run_in_threadpool(handler, data["id"], data["revision"], data["changes"])
         require_fields(data, {"id", "action", "revision"})
         return await run_in_threadpool(host.demo_action, data["id"], data["action"], data["revision"])
 

@@ -13,7 +13,10 @@ from autoscript_core import AgentError
 from autoscript_core.agent.model import require
 from autoscript_core.agent.state import atomic_json, fingerprint, lease
 
+from . import sdk_v2
 from .sdk import API, GamePlugin
+
+SUPPORTED = {API: GamePlugin, sdk_v2.API: sdk_v2.GamePlugin}
 
 BUNDLED = Path(__file__).with_name("bundled.json")
 
@@ -38,7 +41,7 @@ def document(path):
 
 def manifest(meta):
     require(type(meta) is dict and set(meta) == {"id", "name", "version", "api"}, "清单格式错误")
-    require(type(meta["api"]) is int and meta["api"] == API, f"需要插件 API {API}")
+    require(type(meta["api"]) is int and meta["api"] in SUPPORTED, "需要插件 API 1 或 2")
     key = meta["id"]
     require(
         isinstance(key, str)
@@ -57,11 +60,17 @@ def manifest(meta):
 
 
 class Registry:
-    def __init__(self, directory=None):
+    def __init__(self, directory=None, *, v2=()):
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share"))
         self.root = (directory or base / "AutoScript" / "plugins").resolve()
         self.path = self.root / "registry.json"
         self.builtins = {v["id"]: v for v in document(BUNDLED)}
+        self.v2 = frozenset(v2)
+        require(self.v2 <= self.builtins.keys(), "未知内置插件")
+        for key in self.v2:
+            row = self.builtins[key]
+            row["api"] = sdk_v2.API
+            row["module"] += "_v2"
         self.reload()
 
     def reload(self):
@@ -152,7 +161,7 @@ class Registry:
     def load(self, key):
         require(key in self.entries and key not in self.state["disabled"], f"插件 {key} 未安装或已禁用")
         row = self.entries[key]
-        require(row["api"] == API, "插件 API 不兼容")
+        require(type(row["api"]) is int and row["api"] in SUPPORTED, "插件 API 不兼容")
         try:
             if key in self.builtins:
                 module = importlib.import_module(row["module"])
@@ -167,10 +176,12 @@ class Registry:
                 exec(compile(source, str(path), "exec"), vars(module))
             plugin = module.plugin
             require(
-                isinstance(plugin, GamePlugin)
+                isinstance(plugin, SUPPORTED[row["api"]])
+                and isinstance(plugin, sdk_v2.GamePlugin) == (row["api"] == sdk_v2.API)
                 and plugin.id == key
                 and type(plugin.version_api) is int
-                and plugin.version_api == API
+                and plugin.version_api == row["api"]
+                and (row["api"] != sdk_v2.API or plugin.terminal is None)
                 and callable(plugin.bind)
                 and callable(plugin.demo),
                 "插件入口协议不兼容",
@@ -182,6 +193,8 @@ class Registry:
             raise AgentError(f"{key} 插件加载失败，请检查依赖和入口") from exc
 
     def active(self):
+        for key in self.v2:
+            require(key in self.state["disabled"] or self.available(key), f"{key} 缺少 v2 入口")
         return {
             row["id"]: self.load(row["id"])
             for row in self.catalog()

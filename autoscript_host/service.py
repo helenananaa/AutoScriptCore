@@ -11,6 +11,7 @@ from autoscript_core.agent.model import Policy, require
 from autoscript_core.agent.runtime import background
 from autoscript_core.agent.state import Journal
 
+from . import sdk_v2
 from .node_config import configured
 from .plugins import Registry
 from .sdk import validate_changes
@@ -26,6 +27,8 @@ class Workspace:
 
     def attach(self, game, keys, views=None, settings=None):
         group = self.plugins[game].bind(self.node, keys, views, self.demo, settings)
+        if self.plugins[game].version_api == sdk_v2.API:
+            sdk_v2.validate_group(group, keys, observe=self.node is None, demo=self.demo)
         require(list(group.instances) == keys, "插件实例与队列不匹配")
         self.groups[game] = group
         if group.native_hub:
@@ -50,6 +53,8 @@ class Workspace:
     def instance(self, key, section):
         require(key in self.consoles, "实例不存在")
         console = self.consoles[key]
+        if section == "workspace":
+            return sdk_v2.workspace_payload(console, observe=self.node is None, demo=self.demo)
         if section == "state":
             return console.read()
         require(section == "settings", "视图不存在")
@@ -57,6 +62,11 @@ class Workspace:
             return {"writable": False, "panels": [], "note": "当前实例没有可用配置"}
         doc = console.settings()
         return {**doc, "writable": bool(doc["writable"] and console.save)}
+
+    def preview(self, key, revision, changes):
+        console = self.consoles.get(key)
+        require(isinstance(console, sdk_v2.Console), "实例不支持 v2 试算")
+        return sdk_v2.preview_payload(console, revision, changes, observe=self.node is None, demo=self.demo)
 
     def save(self, key, revision, changes):
         doc = self.instance(key, "settings")
@@ -166,7 +176,7 @@ class Observer(Workspace):
 
 @contextmanager
 def serve_host(args):
-    registry = Registry(getattr(args, "plugins_dir", None))
+    registry = Registry(getattr(args, "plugins_dir", None), v2=getattr(args, "sdk_v2", ()))
     plugins = registry.active()
     with ExitStack() as stack:
         if args.demo:

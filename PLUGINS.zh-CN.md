@@ -1,5 +1,7 @@
 # AutoScript 插件使用与开发
 
+新接入请使用 [SDK 2.0.0](SDK_V2.zh-CN.md) 和 [v2 示例](examples/orchard_v2/plugin.py)。下文保留默认 v1 入口及兼容说明。
+
 ## 本地安装
 
 建议在专用父目录内放置 AutoScriptCore 与所需游戏仓库，避免覆盖其他开发环境。Windows 使用 PowerShell 7、Python 3.11 和 uv。项目脚本创建父目录的专用 `.venv`，安装公共控制台依赖，校验两个客户端固定的离线核心库。公共前端随宿主提供，不需要 Node.js。
@@ -43,7 +45,7 @@
 {"id":"orchard","name":"果园演示","version":"1.0.0","api":1}
 ```
 
-ID 以小写英文字母开头，长度 2–32，只能含小写英文字母、数字、下划线和连字符。保留 api、plugins、assets 和 all。版本采用 x.y.z。兼容性按清单的 api 和入口的 version_api 与宿主 API 版本严格匹配，当前为 1。安装时检查清单与脚本语法，加载时复核入口类型、插件 ID 和协议版本。
+ID 以小写英文字母开头，长度 2–32，只能含小写英文字母、数字、下划线和连字符。保留 api、plugins、assets 和 all。版本采用 x.y.z。兼容性按清单的 api 和入口的 version_api 严格匹配，宿主支持 1 和 2。此处示例为 v1。安装时检查清单与脚本语法，加载时复核入口类型、插件 ID 和协议版本。
 
 入口导出 [GamePlugin](autoscript_host/sdk.py) 实例 `plugin`。普通游戏不需要写 HTML、JS 或 Textual 组件。
 
