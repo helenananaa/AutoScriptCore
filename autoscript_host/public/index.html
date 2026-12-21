@@ -2,57 +2,72 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
-    <title>本机总览 · AutoScript</title>
-    <link rel="stylesheet" href="/host.css" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>运行总览 · AutoScript</title>
     <link rel="icon" href="/host.svg" />
+    <link rel="stylesheet" href="/ap-palette.css" />
+    <link rel="stylesheet" href="/ap-layout.css" />
+    <link rel="stylesheet" href="/host.css" />
+    <link rel="stylesheet" href="/console.css" />
     <script type="module" src="/host.js"></script>
   </head>
   <body>
     <header>
-      <div class="wrap bar">
-        <img class="logo" alt="" src="/host.svg" /><strong>AutoScript</strong> <span id="mode"></span>
-        <div class="push"></div>
-        <a href="/console.html#plugins" class="manage">插件管理</a>
-        <span id="connection" role="status">正在连接</span>
-        <button id="theme" aria-label="切换明暗主题" title="切换明暗主题">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M20.8 14a9 9 0 0 1-10.9-11A9.3 9.3 0 1 0 20.8 14Z" />
-          </svg>
-        </button>
+      <button id="menu" aria-label="折叠或展开侧栏"></button>
+      <a class="brand" href="/" aria-label="返回运行总览"><img src="/host.svg" alt="" />AutoScript</a>
+      <h1 id="title">运行总览</h1>
+      <div class="tools">
+        <span id="mode">正在连接</span>
+        <div class="window-tools">
+          <button id="position" aria-label="切换调度器左右位置" title="切换调度器左右位置"></button>
+          <button id="theme" aria-label="切换明暗主题" title="切换明暗主题"></button>
+          <button id="fullscreen" aria-label="切换全屏" title="切换全屏"></button>
+          <button id="refresh" aria-label="刷新状态" title="刷新状态"></button>
+        </div>
       </div>
     </header>
-    <main class="wrap">
-      <div class="line intro">
-        <div>
-          <h1>本机总览</h1>
-          <div class="sub" id="node"></div>
+    <div class="shell">
+      <button id="veil" aria-label="关闭导航"></button>
+      <aside class="sidebar">
+        <div class="sidebar-scroll">
+          <nav id="nav" aria-label="主导航"></nav>
+          <section id="tree"></section>
+          <a id="native" hidden>游戏专属页面</a>
         </div>
-        <span id="updated" class="sub"></span>
-      </div>
-      <p id="error" role="alert" hidden></p>
-      <section id="stats" aria-label="队列统计"></section>
-      <section class="panel">
-        <div class="line tools">
-          <h2>游戏实例</h2>
-          <div id="filters" role="group" aria-label="游戏筛选">
-            <button data-filter="all" aria-pressed="true">全部</button>
+        <div id="sidebar-handle"></div>
+      </aside>
+      <div class="desk">
+        <div id="scope">
+          <div id="parents">
+            <button id="node" title="查看节点与设备"></button>
+            <div class="device"><select id="device" aria-label="选择设备"></select></div>
+            <div id="games" role="group" aria-label="选择游戏"></div>
+          </div>
+          <div class="strip">
+            <button
+              class="scope-button"
+              id="profiles"
+              title="查看账号队列"
+              aria-label="查看账号队列"
+            ></button>
+            <div id="profiles-list" role="group" aria-label="选择账号"></div>
+            <button id="capacity" title="查看槽位分配"></button>
           </div>
         </div>
-        <div class="row headings">
-          <span>实例</span><span>状态</span><span>调度模式</span><span>当前进度</span><span>操作</span>
-        </div>
-        <div id="instances"></div>
-        <p id="empty" hidden>暂无匹配实例</p>
-      </section>
-      <p class="sub" id="note"></p>
-    </main>
+        <div id="notice" role="status" hidden></div>
+        <main id="workspace">
+          <div id="context" hidden></div>
+          <div id="body"></div>
+        </main>
+      </div>
+    </div>
     <dialog>
       <form method="dialog">
         <h2 id="question"></h2>
-        <p>只更改本次演示的排队状态，不会连接设备。</p>
-        <div class="line"><button value="cancel">取消</button><button value="ok">确认</button></div>
+        <pre id="review"></pre>
+        <div class="dialog-buttons">
+          <button value="cancel" autofocus>取消</button><button class="primary" value="ok">确认</button>
+        </div>
       </form>
     </dialog>
   </body>

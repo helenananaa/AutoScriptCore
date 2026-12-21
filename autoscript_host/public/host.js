@@ -1,215 +1,464 @@
-const $ = (s) => document.querySelector(s)
-let names = {}
-const phases = {
-  starting: '启动中',
-  busy: '运行中',
-  idle: '等待中',
-  queued: '排队中',
-  sleeping: '休眠中',
-  draining: '交接中',
-  blocked: '待核实',
-  failed: '异常',
-  paused: '已暂停',
+import { layout, flipRail, instances, taskTree, toggleSidebar, unmount } from './ap.js'
+import {
+  $,
+  api,
+  button,
+  box,
+  confirmAction,
+  drafts,
+  editor,
+  el,
+  info,
+  plugins,
+  setSession,
+} from './console.js'
+import { createDashboard, icon, phases, modes, progress } from './dashboard.js'
+
+const body = $('#body')
+const nav = {
+  overview: ['运行总览', 'LayoutDashboard'],
+  stats: ['统计', 'ChartNoAxesCombined'],
+  devices: ['节点与设备', 'MonitorSmartphone'],
+  queue: ['账号队列', 'UsersRound'],
+  plugins: ['插件管理', 'Puzzle'],
 }
-const modes = { resident: '常驻', elastic: '弹性', queued: '轮换', observe: '观测' }
-const time = (seconds) => new Date(seconds * 1000).toLocaleTimeString('zh-CN', { hour12: false })
-const icon = (path) =>
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="' +
-  path +
-  '"/></svg>'
-const metrics = [
-  ['槽位占用', 'M3 4h18v6H3zM3 14h18v6H3zM7 7h1M7 17h1'],
-  ['排队中', 'M4 6h1M4 12h1M4 18h1M10 6h10M10 12h10M10 18h10'],
-  ['休眠中', 'M21 13a9 9 0 1 1-10-10 8 8 0 0 0 10 10Z'],
-  ['待处理', 'M12 3 2 21h20L12 3ZM12 10v4M12 17v.1'],
-]
-for (const [title, path] of metrics) {
-  const div = document.createElement('div')
-  div.className = 'stat'
-  div.innerHTML = '<div class="line">' + icon(path) + title + '</div><b></b>'
-  $('#stats').append(div)
+const titles = {
+  ...Object.fromEntries(Object.entries(nav).map(([k, [v]]) => [k, v])),
+  settings: '任务配置',
+  logs: '运行日志',
+  history: '运行记录',
 }
-$('.stat').insertAdjacentHTML('beforeend', '<div class="meter"><i></i></div>')
-let filter = 'all',
-  data,
-  pending,
-  sending = false,
-  online = false
-const list = new Map()
-const theme = (dark) => {
-  document.documentElement.toggleAttribute('data-dark', dark)
+let data, row, session, view, route, selectedTask, dashboard, schema, showPanel
+let generation = 0,
+  timer,
+  saving = false,
+  pending = false,
+  broken = false
+let scope = '',
+  scopeKey = '',
+  listKey = ''
+const remembered = new Map()
+
+function glyphButton(id, name, fn) {
+  const b = $(id)
+  b.replaceChildren(icon(name))
+  b.onclick = fn
+}
+function theme(dark) {
+  const html = document.documentElement
+  html.toggleAttribute('data-dark', dark)
+  html.dataset.theme = dark ? 'modern-dark' : 'modern-light'
   try {
-    localStorage.setItem('autoscript.theme', dark ? 'modern-dark' : 'modern-light')
+    localStorage.setItem('autoscript.theme', html.dataset.theme)
   } catch {}
+  glyphButton('#theme', dark ? 'Sun' : 'Moon', () => theme(!dark))
 }
+let choice
 try {
-  const choice = localStorage.getItem('autoscript.theme')
-  theme(choice ? choice === 'modern-dark' : matchMedia('(prefers-color-scheme:dark)').matches)
+  choice = localStorage.getItem('autoscript.theme')
 } catch {}
-$('#theme').onclick = () => theme(!document.documentElement.hasAttribute('data-dark'))
-function filters(games) {
-  if (JSON.stringify(games) === JSON.stringify(names)) return
-  names = games
-  if (!names[filter]) filter = 'all'
-  const group = $('#filters')
-  group.replaceChildren()
-  for (const [id, name] of [['all', '全部'], ...Object.entries(names)]) {
-    const tab = document.createElement('button')
-    tab.dataset.filter = id
-    tab.textContent = name
-    tab.setAttribute('aria-pressed', String(id === filter))
-    tab.onclick = () => {
-      filter = id
-      for (const t of group.children) t.setAttribute('aria-pressed', String(t === tab))
-      render()
-    }
-    group.append(tab)
+theme(choice ? choice === 'modern-dark' : matchMedia('(prefers-color-scheme:dark)').matches)
+const narrow = matchMedia('(max-width: 900px)')
+function hideMenu() {
+  document.body.classList.remove('menu-open')
+}
+layout($('#sidebar-handle'))
+glyphButton('#menu', 'PanelLeft', () =>
+  narrow.matches ? document.body.classList.toggle('menu-open') : toggleSidebar(),
+)
+glyphButton('#position', 'PanelsTopLeft', flipRail)
+$('#veil').onclick = hideMenu
+narrow.onchange = hideMenu
+glyphButton('#fullscreen', 'Maximize', async () => {
+  if (document.fullscreenElement) await document.exitFullscreen()
+  else await document.documentElement.requestFullscreen()
+})
+document.onfullscreenchange = () =>
+  $('#fullscreen').replaceChildren(icon(document.fullscreenElement ? 'Minimize' : 'Maximize'))
+glyphButton('#refresh', 'RefreshCw', () => navigate(route, true))
+glyphButton('#profiles', 'Settings2', () => go('queue'))
+$('#node').onclick = () => go('devices')
+$('#capacity').onclick = () => go('queue')
+$('.device').prepend(icon('Smartphone'))
+$('.device').append(icon('ChevronDown'))
+$('#native').append(icon('ExternalLink'))
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') hideMenu()
+})
+
+function url(page, id = row?.id) {
+  return page === 'plugins' ? '#plugins' : '#' + id + '/' + page
+}
+function go(page, id) {
+  navigate(url(page, id))
+}
+function canLeave() {
+  return !saving && (!drafts.size || window.confirm('还有未保存的配置，确定放弃修改？'))
+}
+function navigate(next, force = false) {
+  hideMenu()
+  if (!force && route === next) return
+  if (!canLeave()) return
+  if (next !== location.hash) history.pushState(null, '', next)
+  load()
+}
+window.onbeforeunload = (e) => {
+  if (saving || drafts.size) {
+    e.preventDefault()
+    e.returnValue = ''
   }
 }
-function newRow(id) {
-  const el = document.createElement('article')
-  el.className = 'row'
-  el.innerHTML =
-    '<div class="identity"><img alt=""><div><strong></strong><small></small></div></div><span class="phase"></span><div><span class="policy"></span><small class="priority"></small></div><div class="detail"></div><div class="actions"><button></button><a></a></div>'
-  el.querySelector('button').onclick = () => {
-    const row = data.profiles.find((r) => r.id === id)
-    if (!row || !online || !data.demo) return
-    const pause = row.phase !== 'paused'
-    pending = {
-      session: data.session,
-      id,
-      action: pause ? 'pause' : 'resume',
-      revision: row.revision,
-      confirmed: true,
-    }
-    $('#question').textContent = (pause ? '暂停托管' : '加入队列') + ' · ' + row.name
-    $('dialog').returnValue = 'cancel'
-    $('dialog').showModal()
-  }
-  list.set(id, el)
-  $('#instances').append(el)
-  return el
+window.onhashchange = () => {
+  if (!canLeave()) history.replaceState(null, '', route)
+  else load()
 }
-function render() {
-  const rows = data.profiles
-  filters(data.games)
-  $('#empty').textContent = rows.length
-    ? '暂无匹配实例'
-    : '暂无实例，请在插件管理中检查启用状态和安装情况。'
-  $('#mode').textContent = data.observe ? '本机观测' : data.demo ? '模拟演示' : '本机托管'
-  $('#stats').style.display = data.observe ? 'none' : 'grid'
-  $('#node').textContent =
-    data.node + '　·　' + rows.length + ' 个实例　·　' + new Set(rows.map((r) => r.game)).size + ' 款游戏'
-  $('#note').textContent = data.demo
-    ? '演示数据仅在本次服务中有效。进入实例可查看任务计划、记录与配置。'
-    : '设备授权由主机管理。请在各游戏的实例页核对任务设置和运行状态。'
-  if (data.observe) $('#note').textContent = '仅查看既有实例，不会启动或关闭游戏。'
-  const values = [
-    data.used + ' / ' + data.slots,
-    rows.filter((r) => r.phase === 'queued').length,
-    rows.filter((r) => r.phase === 'sleeping').length,
-    rows.filter((r) => ['failed', 'blocked'].includes(r.phase)).length,
-  ]
-  document.querySelectorAll('.stat b').forEach((el, i) => (el.textContent = values[i]))
-  $('.meter i').style.width = (data.used / data.slots) * 100 + '%'
-  const allowed = new Set(rows.filter((r) => filter === 'all' || filter === r.game).map((r) => r.id))
-  for (const [id, el] of list)
-    if (!allowed.has(id)) {
-      el.remove()
-      list.delete(id)
-    }
-  $('#empty').hidden = allowed.size !== 0
-  let last = null
-  for (const r of rows) {
-    if (!allowed.has(r.id)) continue
-    const el = list.get(r.id) || newRow(r.id)
-    const where = last ? last.nextElementSibling : $('#instances').firstElementChild
-    if (where !== el) $('#instances').insertBefore(el, where)
-    last = el
-    const set = (sel, v) => {
-      const target = el.querySelector(sel)
-      if (target.textContent !== v) target.textContent = v
-    }
-    const img = el.querySelector('img')
-    const iconUrl = data.native[r.game] ? '/' + r.game + '/mark.svg' : '/host.svg'
-    if (!img.src.endsWith(iconUrl)) img.src = iconUrl
-    set('strong', r.name)
-    set('small', names[r.game] + ' · ' + r.game.toUpperCase())
-    set('.phase', phases[r.phase])
-    el.querySelector('.phase').className = 'phase ' + r.phase
-    set('.policy', modes[r.mode])
-    set('.priority', data.observe ? '未托管' : '优先级 ' + r.priority)
-    const next = rows.find((other) => other.id === r.successor)
-    set(
-      '.detail',
-      r.position
-        ? '排队第 ' + r.position + ' 位'
-        : r.wake_at
-          ? time(r.wake_at) + ' 唤醒'
-          : next
-            ? '交接给 ' + next.name
-            : r.task || r.detail || phases[r.phase],
+function selectProfile(id) {
+  go(['settings', 'overview', 'stats', 'logs', 'history'].includes(view) ? view : 'overview', id)
+}
+function visibleProfiles() {
+  return data.profiles.filter((p) => !scope || data.devices[p.id] === scope)
+}
+$('#device').onchange = (e) => {
+  const next = e.target.value
+  e.target.value = scope
+  if (next === scope) return
+  const candidates = data.profiles.filter((p) => !next || data.devices[p.id] === next)
+  const target = candidates.find((p) => p.id === row?.id) || candidates[0]
+  if (target?.id !== row?.id && !canLeave()) return
+  scope = next
+  if (target?.id !== row?.id) {
+    history.pushState(null, '', url('overview', target.id))
+    load()
+  } else {
+    renderScope()
+    if (view === 'queue' || view === 'devices') renderFleet()
+  }
+}
+
+function renderScope() {
+  $('#mode').textContent = data.demo ? '模拟演示' : data.observe ? '本机观测' : '本机托管'
+  const available = visibleProfiles()
+  const games = [...new Set(available.map((p) => p.game))]
+  const group = available.filter((p) => p.game === row?.game)
+  const key = JSON.stringify([scope, row?.id, available.map((p) => p.id)])
+  if (scopeKey !== key) {
+    scopeKey = key
+    $('#node').replaceChildren(icon('Server'), el('span', '本机 · ' + data.node), icon('ChevronRight'))
+    $('#device').replaceChildren(
+      new Option('全部设备', ''),
+      ...[...new Set(Object.values(data.devices))].map((d) => new Option(d, d)),
     )
-    const btn = el.querySelector('button')
-    btn.hidden = !data.demo
-    btn.disabled =
-      !online || sending || data.closing || ['failed', 'blocked', 'draining'].includes(r.phase)
-    set('button', r.phase === 'paused' ? '加入队列' : '暂停托管')
-    set('a', '进入实例 →')
-    el.querySelector('a').href = '/console.html#' + encodeURIComponent(r.id) + '/overview'
+    $('#device').value = scope
+    $('#games').replaceChildren(
+      ...games.map((game) => {
+        const b = button(data.games[game], () => {
+          const matches = visibleProfiles().filter((p) => p.game === game)
+          selectProfile((matches.find((p) => p.id === remembered.get(game)) || matches[0]).id)
+        })
+        b.setAttribute('aria-pressed', String(game === row?.game))
+        if (data.native[game]) {
+          const image = el('img')
+          image.alt = ''
+          image.src = '/' + game + '/mark.svg'
+          b.prepend(image)
+        } else b.prepend(icon('Gamepad2'))
+        return b
+      }),
+    )
+    $('#games [aria-pressed=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }
+  instances($('#profiles-list'), {
+    active: row?.id,
+    instances: group.map((p) => ({ ...p, hint: data.devices[p.id] + ' · ' + phases[p.phase] })),
+    onSelect: selectProfile,
+  })
+  $('#capacity').replaceChildren(
+    icon('Layers'),
+    el('span', data.observe ? '仅观测' : '槽位 ' + data.used + ' / ' + data.slots),
+  )
+  $('#native').hidden = !row || !data.native[row.game]
+  if (!$('#native').hidden) $('#native').href = '/' + row.game + '/#/i/' + row.index + '/overview'
+}
+function renderNav() {
+  $('#title').textContent = titles[view]
+  document.title = titles[view] + ' · AutoScript'
+  $('#nav').replaceChildren(
+    ...Object.entries(nav)
+      .filter(([page]) => row || page === 'plugins')
+      .map(([page, [label, name]]) => {
+        const a = el('a', label)
+        a.href = url(page)
+        a.onclick = (e) => {
+          e.preventDefault()
+          go(page)
+        }
+        a.prepend(icon(name))
+        a.toggleAttribute(
+          'aria-current',
+          page === view || (page === 'overview' && ['logs', 'history'].includes(view)),
+        )
+        return a
+      }),
+  )
+}
+function openTask(name) {
+  hideMenu()
+  if (view === 'settings' && showPanel) {
+    selectedTask = name
+    showPanel(schema.panels.find((p) => p.name === name))
+    $('.editor').scrollTop = 0
+    renderTree()
+  } else {
+    selectedTask = name
+    go('settings')
   }
 }
-function warn(msg) {
-  $('#error').hidden = !msg
-  $('#error').textContent = msg
+function renderTree() {
+  const panels = schema?.panels || []
+  $('#tree').hidden = !panels.length
+  taskTree($('#tree'), row?.id, {
+    panels,
+    active: view === 'settings' ? selectedTask : undefined,
+    onNavigate: openTask,
+  })
 }
-async function refresh() {
-  try {
-    const resp = await fetch('/api/overview', {
-      headers: { 'X-ALAS-Client': '1' },
-      signal: AbortSignal.timeout(4000),
-    })
-    if (!resp.ok) throw Error()
-    data = await resp.json()
-    if (!online) warn('')
-    online = true
-    $('#connection').textContent = '本机已连接'
-    $('#connection').className = 'up'
-    $('#updated').textContent = '更新于 ' + time(Date.now() / 1000)
-    if (data.closing) warn('节点已停止分配槽位，请核查本机服务。')
-    render()
-  } catch {
-    online = false
-    $('#connection').textContent = '连接中断'
-    $('#connection').className = ''
-    warn('等待本机服务重新连接，以下为最后一次状态。')
-    document.querySelectorAll('.actions button').forEach((el) => (el.disabled = true))
+function queueButton(p, large = false) {
+  const resume = p.phase === 'paused'
+  const label = resume ? '加入队列' : '暂停托管'
+  if (!data.demo) {
+    const b = button(
+      data.observe ? '查看设备' : '查看账号队列',
+      () => go(data.observe ? 'devices' : 'queue'),
+      'primary',
+    )
+    b.prepend(icon(data.observe ? 'Smartphone' : 'ListOrdered'))
+    return b
   }
+  const b = button(
+    label,
+    () => command(p, resume ? 'resume' : 'pause', label),
+    large ? 'primary' : 'secondary',
+  )
+  b.prepend(icon(resume ? 'Play' : 'Pause'))
+  b.disabled = pending || broken || data.closing || ['failed', 'blocked', 'draining'].includes(p.phase)
+  return b
 }
-$('dialog').onclose = async () => {
-  if ($('dialog').returnValue !== 'ok' || !pending || !online || sending) return
-  const { session, ...body } = pending
-  sending = true
-  pending = null
-  warn('')
-  render()
+async function command(p, action, label) {
+  if (pending || !data.demo || broken) return
+  const active = generation
+  if (
+    !(await confirmAction(label + ' · ' + p.name, '只更改本次模拟队列，不会连接设备。')) ||
+    active !== generation
+  )
+    return
+  pending = true
   try {
-    const resp = await fetch('/api/demo', {
-      method: 'POST',
-      headers: { 'X-ALAS-Client': '1', 'X-ALAS-Session': session, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(5000),
-    })
-    if (!resp.ok) warn((await resp.json()).message)
-  } catch {
-    warn('未收到确认，请核对状态后再操作。')
+    await api('demo', { id: p.id, action, revision: p.revision })
+    info()
+  } catch (e) {
+    info(e.message, true)
   } finally {
-    sending = false
-    await refresh()
+    pending = false
+    if (active === generation) refresh(active)
   }
 }
-async function loop() {
-  await refresh()
-  setTimeout(loop, 1000)
+
+function renderFleet() {
+  const devices = view === 'devices'
+  const profiles = visibleProfiles()
+  const order = (p) =>
+    p.position || (['starting', 'busy', 'draining', 'idle', 'blocked'].includes(p.phase) ? 0 : 1000)
+  if (!devices) profiles.sort((a, b) => order(a) - order(b))
+  const key = JSON.stringify([view, profiles, data.used, pending, broken])
+  if (listKey === key) return
+  listKey = key
+  const card = box(devices ? '节点 · ' + data.node : '账号队列', 'fleet')
+  card.append(
+    el(
+      'p',
+      data.observe
+        ? '仅观测设备，未分配槽位'
+        : '槽位占用 ' +
+            data.used +
+            ' / ' +
+            data.slots +
+            '　·　' +
+            profiles.length +
+            ' 个账号　·　' +
+            new Set(profiles.map((p) => data.devices[p.id])).size +
+            ' 台设备',
+      'sub',
+    ),
+  )
+  if (devices) {
+    const facts = el('div', null, 'policy')
+    const duration = (seconds) =>
+      seconds >= 60 && seconds % 60 === 0 ? seconds / 60 + ' 分钟' : seconds + ' 秒'
+    const policy = data.policy
+    if (policy) {
+      for (const [title, value, symbol] of [
+        ['使用槽位', data.used + ' / ' + data.slots, 'Layers'],
+        ['空闲释放', duration(policy.idle_release), 'Timer'],
+        ['提前预热', duration(policy.prewarm), 'TimerReset'],
+        ['最长会话', duration(policy.max_session), 'Clock3'],
+      ]) {
+        const cell = el('div')
+        const label = el('small', title)
+        label.prepend(icon(symbol))
+        cell.append(label, el('strong', value))
+        facts.append(cell)
+      }
+      card.append(facts)
+    }
+    card.append(el('h2', '设备列表'))
+  }
+  for (const p of profiles) {
+    const item = el('article', null, 'instance')
+    const name = el('div')
+    name.append(
+      el('strong', devices ? data.devices[p.id] : p.name),
+      el(
+        'small',
+        devices && p.name.startsWith(data.games[p.game])
+          ? p.name
+          : data.games[p.game] + ' · ' + (devices ? p.name : data.devices[p.id]),
+      ),
+    )
+    const status = el('div')
+    status.append(el('b', phases[p.phase], p.phase), el('small', progress(p)))
+    const mode = el('div', modes[p.mode])
+    if (p.priority != null) mode.append(el('small', '优先级 ' + p.priority))
+    const actions = el('div', null, 'actions')
+    if (data.demo && !devices) actions.append(queueButton(p))
+    const enter = button(
+      '进入实例',
+      () => {
+        if (scope && scope !== data.devices[p.id]) scope = ''
+        go('overview', p.id)
+      },
+      'secondary',
+    )
+    enter.append(icon('ChevronRight'))
+    actions.append(enter)
+    if (devices) name.prepend(icon('Smartphone'))
+    item.append(name, status, mode, actions)
+    card.append(item)
+  }
+  body.replaceChildren(card)
 }
-loop()
+
+let requestId = 0
+async function refresh(active, initial = false) {
+  clearTimeout(timer)
+  const request = ++requestId
+  const valid = () => generation === active && request === requestId
+  try {
+    const packet = await api('overview')
+    if (!valid()) return
+    if (session && packet.session !== session) {
+      for (const b of body.querySelectorAll('.command button,.actions button')) b.disabled = true
+      broken = true
+      info('服务已切换，请刷新浏览器后再操作。', true)
+      return
+    }
+    session = packet.session
+    setSession(session)
+    data = packet
+    const [key, page] = route.slice(1).split('/')
+    if (initial) {
+      view =
+        route === '#plugins' || !data.profiles.length
+          ? 'plugins'
+          : Object.hasOwn(titles, page)
+            ? page
+            : 'overview'
+      row =
+        data.profiles.find((p) => p.id === key) ||
+        data.profiles.find((p) => p.id === row?.id) ||
+        data.profiles[0]
+      if (row) {
+        if (scope && data.devices[row.id] !== scope) scope = ''
+        remembered.set(row.game, row.id)
+      }
+      if (!route || (route !== '#plugins' && key !== row?.id)) {
+        route = url(view)
+        history.replaceState(null, '', route)
+      }
+      renderNav()
+    } else row = data.profiles.find((p) => p.id === row?.id)
+    renderScope()
+    const path = row ? 'instance/' + row.id + '/' : ''
+    const [snapshot, doc, registry] = await Promise.all([
+      ['overview', 'stats', 'logs', 'history'].includes(view) ? api(path + 'state') : null,
+      initial && row
+        ? api(path + 'settings').catch((e) => {
+            if (view === 'settings') throw e
+            return { panels: [] }
+          })
+        : null,
+      view === 'plugins' ? api('plugins') : null,
+    ])
+    if (!valid()) return
+    if (broken) info()
+    broken = false
+    if (initial) {
+      schema = doc
+      if (!schema?.panels.some((p) => p.name === selectedTask)) selectedTask = schema?.panels[0]?.name
+      renderTree()
+    }
+    if (view === 'settings') {
+      showPanel = editor(
+        schema,
+        row,
+        load,
+        () => generation === active,
+        (v) => {
+          saving = v
+        },
+      )
+      if (showPanel) showPanel(schema.panels.find((p) => p.name === selectedTask))
+      return
+    }
+    if (view === 'plugins') {
+      $('#context').hidden = false
+      plugins(registry, () => generation === active)
+      return
+    }
+    if (view === 'queue' || view === 'devices') renderFleet()
+    else {
+      if (!dashboard) dashboard = createDashboard(body, view, openTask, go)
+      dashboard.update(snapshot, row, data, queueButton, schema)
+    }
+    if (data.closing) info('节点已停止分配槽位。', true)
+  } catch (e) {
+    if (!valid()) return
+    broken = true
+    info('无法更新 · ' + e.message, true)
+    for (const b of body.querySelectorAll('.command button,.actions button')) b.disabled = true
+    if (initial || !dashboard) listKey = ''
+    timer = setTimeout(() => refresh(active, initial), 3000)
+    return
+  }
+  if (valid()) timer = setTimeout(() => refresh(active), 1400)
+}
+
+async function load(message = '') {
+  const active = ++generation
+  clearTimeout(timer)
+  route = location.hash
+  info(message)
+  drafts.clear()
+  if (row && route.split('/')[0] !== '#' + row.id) {
+    $('#tree').hidden = true
+    selectedTask = null
+  }
+  showPanel = null
+  listKey = ''
+  dashboard = null
+  unmount(body)
+  body.replaceChildren()
+  $('#context').hidden = true
+  $('#workspace').scrollTop = 0
+  await refresh(active, true)
+}
+load()

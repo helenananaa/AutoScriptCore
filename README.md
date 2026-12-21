@@ -4,8 +4,9 @@
 
 ## 试用
 
-配套环境已就绪时，双击 [AutoScript.cmd](AutoScript.cmd) 启动本机模拟服务。浏览器访问 [本机总览](http://127.0.0.1:25570/)，点击“进入实例”。[AutoScript-TUI.cmd](AutoScript-TUI.cmd) 连接同一服务。未指定实机模式时，内置演示不启动游戏或访问设备。
+配套环境已就绪时，双击 [AutoScript.cmd](AutoScript.cmd) 启动本机模拟服务。浏览器访问 [本机总览](http://127.0.0.1:25570/)，在顶部按设备、游戏和账号切换工作区。[AutoScript-TUI.cmd](AutoScript-TUI.cmd) 连接同一服务。未指定实机模式时，内置演示不启动游戏或访问设备。
 
+- [AzurPilot 组件来源与构建](frontend/UPSTREAM.md) 记录直接复用的源码、适配范围与许可证。
 - [安装和编写插件](PLUGINS.zh-CN.md) 介绍游戏接入、配置协议和启停方式。
 - [本机操作手册](LOCAL_HOST.zh-CN.md) 介绍观测、预检、托管授权和异常恢复。
 - [果园示例](examples/orchard/plugin.py) 只提供 Python 和清单，可以独立试用。

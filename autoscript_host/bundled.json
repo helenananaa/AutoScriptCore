@@ -1,4 +1,4 @@
 [
-  {"id":"apas","name":"蓝色星原","version":"1.0.0","api":1,"module":"apas.core_plugin"},
-  {"id":"alas","name":"碧蓝航线","version":"1.0.0","api":1,"module":"alas_headless.core_plugin"}
+  {"id":"apas","name":"蓝色星原","version":"1.0.0","api":1,"module":"apas.core_plugin","demo_device":"MuMu"},
+  {"id":"alas","name":"碧蓝航线","version":"1.0.0","api":1,"module":"alas_headless.core_plugin","demo_device":"Redroid"}
 ]

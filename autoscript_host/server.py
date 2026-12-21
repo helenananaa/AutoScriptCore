@@ -5,7 +5,7 @@ from pathlib import Path
 from threading import Lock
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
@@ -91,9 +91,27 @@ def create_app(host, port, *, api_only=False):
 
     catalog = {r["id"]: r["name"] for r in host.registry.catalog() if r["id"] in host.plugins}
 
+    devices = host.devices()
+    policy = None
+    if host.node is not None:
+        current = host.node.policy
+        policy = {
+            "idle_release": current.idle_release,
+            "prewarm": current.prewarm,
+            "min_session": current.min_session,
+            "max_session": current.max_session,
+        }
+
     @app.get("/api/overview")
     def overview():
-        return {**host.public(), "session": host.session, "games": catalog, "native": native}
+        return {
+            **host.public(),
+            "session": host.session,
+            "games": catalog,
+            "native": native,
+            "devices": devices,
+            "policy": policy,
+        }
 
     @app.get("/api/instance/{key}/{section}")
     def instance(key: str, section: str):
@@ -164,5 +182,10 @@ def create_app(host, port, *, api_only=False):
         child = server.create_app(group.native_hub, port, dist=dist)
         app.mount("/" + game, NativeMount(child, game))
     if not api_only:
+
+        @app.get("/console.html")
+        def legacy_workspace():
+            return FileResponse(STATIC / "index.html")
+
         app.mount("/", StaticFiles(directory=STATIC, html=True), name="overview")
     return app

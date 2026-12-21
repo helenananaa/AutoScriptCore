@@ -34,6 +34,19 @@ class Workspace:
             self.links[key] = (index, console.label)
             self.consoles[key] = console
 
+    def devices(self):
+        # Do not send driver resources, ADB serials or native account keys to the browser.
+        devices = {}
+        for game, group in self.groups.items():
+            meta = self.registry.builtins.get(game, {})
+            for i, (key, console) in enumerate(group.instances.items(), 1):
+                label = console.device_label
+                if not label:
+                    prefix = meta.get("demo_device") if self.demo else None
+                    label = f"{prefix} {i:02}" if prefix else f"实例设备 {len(devices) + 1:02}"
+                devices[key] = label
+        return devices
+
     def instance(self, key, section):
         require(key in self.consoles, "实例不存在")
         console = self.consoles[key]

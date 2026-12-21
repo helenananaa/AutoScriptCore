@@ -1,0 +1,109 @@
+/* AzurPilot layout.css + layout-modern-desktop.css excerpts. GPL-3.0-only. See frontend/UPSTREAM.md. */
+.task-group-title {flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.task-group-arrow {flex-shrink: 0; color: var(--muted); transition: transform .15s ease, color .15s ease}
+.task-group-button:hover .task-group-arrow, .task-group-button.expanded .task-group-arrow {color: var(--accent); transform: translateX(2px)}
+.task-submenu-list {display: flex; flex-direction: column; gap: 2px}
+/* 树状折叠菜单（用于现代主题及移动端窄屏抽屉手风琴导航） */
+.task-group {display: flex; flex-direction: column}
+.task-group .task-group-button:hover .task-group-arrow {transform: none}
+.task-group .task-group-button.expanded .task-group-arrow {color: var(--accent); transform: rotate(180deg)}
+.task-group .task-group-button.expanded:hover .task-group-arrow {transform: rotate(180deg)}
+.task-group .task-submenu-list {height: 0; overflow: hidden; transition: height .24s cubic-bezier(.22, .61, .36, 1)}
+.task-group .task-submenu-list.expanded {height: auto}
+.task-group .task-submenu-list:not(.expanded) .task-submenu-inner {visibility: hidden}
+.task-group .task-submenu-inner {margin: 2px 0 6px 12px; padding-left: 8px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px}
+@media (prefers-reduced-motion: reduce) {
+  .task-group .task-submenu-list {transition: none}
+}
+.task-submenu-item {display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; font-size: 11px; color: var(--muted); line-height: 1.4; transition: all .12s ease}
+.task-submenu-item:hover {background: var(--surface-muted); color: var(--accent)}
+.task-submenu-item.active {background: var(--accent-soft); color: var(--accent); font-weight: 600}
+.task-submenu-item-text {flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+/* 长标题灯带：放得下就沿用省略号截断，放不下才滚动，两份文案首尾相接 */
+.marquee-track {display: contents}
+[data-marquee='on'] > .marquee-track {display: inline-flex; align-items: center; gap: var(--marquee-gap); animation: marquee-scroll var(--marquee-duration, 8s) linear infinite}
+@keyframes marquee-scroll {from {transform: translateX(0)} to {transform: translateX(calc(-1 * var(--marquee-shift, 0px)))}}
+/* 侧栏宽度直接拖拽调整把手 */
+.sidebar-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -5px;
+  width: 10px;
+  cursor: col-resize;
+  z-index: 35;
+  touch-action: none; /* 拖动把手时不让浏览器接管触摸滚动 */
+  user-select: none;
+}
+.sidebar-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  background: transparent;
+  transition: background-color .15s cubic-bezier(.2, 0, 0, 1);
+  pointer-events: none;
+}
+.sidebar-resize-handle:hover::after,
+.sidebar-resize-handle.is-dragging::after,
+.sidebar-resize-handle:focus-visible::after {
+  background: var(--accent);
+}
+.sidebar-resize-handle.is-dragging::after {
+  width: 3px;
+  left: 3.5px;
+}
+body.is-resizing-sidebar,
+body.is-resizing-sidebar * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+  .modern-rail-resize-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -12px;
+    width: 14px;
+    cursor: col-resize;
+    z-index: 25;
+    touch-action: none;
+    user-select: none;
+  }
+  .instance-page-grid.rail-left .modern-rail-resize-handle,
+  .modern-rail-resize-handle[data-side="left"] {
+    left: auto;
+    right: -12px;
+  }
+  .instance-page-grid.rail-right .modern-rail-resize-handle,
+  .modern-rail-resize-handle[data-side="right"] {
+    left: -12px;
+    right: auto;
+  }
+  .modern-rail-resize-handle::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 6px;
+    width: 2px;
+    background: transparent;
+    transition: background-color .15s cubic-bezier(.2, 0, 0, 1);
+    pointer-events: none;
+    border-radius: 1px;
+  }
+  .modern-rail-resize-handle:hover::after,
+  .modern-rail-resize-handle.is-dragging::after,
+  .modern-rail-resize-handle:focus-visible::after {
+    background: var(--accent);
+  }
+  .modern-rail-resize-handle.is-dragging::after {
+    width: 3px;
+    left: 5.5px;
+  }
+  body.is-resizing-rail,
+  body.is-resizing-rail * {
+    cursor: col-resize !important;
+    user-select: none !important;
+  }

@@ -115,6 +115,8 @@ def test_shared_permissions_and_capacity(tmp_path):
         aa = c.get("/alas/api/bootstrap", headers=a).json()
         pp = c.get("/apas/api/bootstrap", headers=p).json()
         info = c.get("/api/overview", headers=a).json()
+        assert info["devices"] == {"A": "MuMu 01", "B": "MuMu 02", "C": "Redroid 01"}
+        assert info["policy"]["max_session"] == node.policy.max_session
         assert len({aa["session"], pp["session"], info["session"]}) == 3
         assert (
             c.post(

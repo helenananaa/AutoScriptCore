@@ -23,6 +23,8 @@ class Console:
     save: Callable[[str, list[dict]], str] | None = None
     current: Callable[[], str] = lambda: ""
     observed: Callable[[], tuple[str, str]] | None = None
+    # Optional public alias, shared by profiles on the same device. Never a serial or address.
+    device_label: str = ""
 
 
 @dataclass
