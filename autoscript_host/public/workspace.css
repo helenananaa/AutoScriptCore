@@ -492,13 +492,6 @@ header h1 {
   #parents {
     gap: 3px 9px;
   }
-  .device {
-    min-width: 0;
-    max-width: 48%;
-  }
-  .device select {
-    max-width: 100%;
-  }
   .instance-tabs {
     max-width: 100%;
   }

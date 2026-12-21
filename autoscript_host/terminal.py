@@ -91,14 +91,15 @@ class Dashboard(App):
     #confirm-bar {height: 3; align: right middle;}
     """
     BINDINGS = (
-        Binding("s", "resume", "演示入队"),
-        Binding("x", "pause", "演示暂停"),
+        Binding("s", "resume", "加入队列"),
+        Binding("x", "pause", "暂停托管"),
         Binding("n", "native", "专属终端"),
         Binding("r", "refresh_queue", "刷新"),
         Binding("q", "quit", "退出"),
     )
 
-    def __init__(self, client, selected=0):
+    def __init__(self, client, selected=0, *, control=False):
+        self.control = control
         super().__init__()
         self.client = client
         self.selected = selected
@@ -182,31 +183,58 @@ class Dashboard(App):
 
     def check_action(self, action, parameters):
         if action in {"pause", "resume"}:
-            return bool(self.packet and self.packet["demo"])
+            return bool(
+                self.packet
+                and (
+                    self.packet["demo"]
+                    or (self.control and any(p.get("queue_control") for p in self.packet["profiles"]))
+                )
+            )
         return True
 
-    def action_pause(self):
-        self.confirm("pause", "暂停托管")
+    async def action_pause(self):
+        await self.confirm("pause", "暂停托管")
 
-    def action_resume(self):
-        self.confirm("resume", "加入队列")
+    async def action_resume(self):
+        await self.confirm("resume", "加入队列")
 
-    def confirm(self, action, label):
-        if not self.packet or not self.packet["demo"] or self.loading:
+    async def confirm(self, action, label):
+        if not self.packet or self.loading or not self.table.row_count or len(self.screen_stack) != 1:
             return
         row = self.packet["profiles"][self.table.cursor_row]
-        command = {"id": row["id"], "action": action, "confirmed": True, "revision": row["revision"]}
         session = self.client.session
+        mode = "demo" if self.packet["demo"] else "control"
+        if mode == "demo":
+            revision = row["revision"]
+            detail = "仅影响本次演示队列。"
+        else:
+            if not self.control or not row.get("queue_control"):
+                self.notify("此实例未授权托管控制", severity="warning")
+                return
+            self.loading = True
+            try:
+                review = await asyncio.to_thread(self.client.request, "instance/" + row["id"] + "/control")
+                check(review["action"] == action and review["id"] == row["id"], "当前状态不允许此操作")
+                revision = review["revision"]
+                detail = (
+                    self.packet["devices"][row["id"]] + " · " + row["id"] + "\n\n" + review["confirmation"]
+                )
+            except ValueError as exc:
+                self.notify(str(exc), severity="error", markup=False)
+                return
+            finally:
+                self.loading = False
+        command = {"id": row["id"], "action": action, "confirmed": True, "revision": revision}
 
         async def submit(accepted):
             if accepted and self.client.session == session:
                 try:
-                    await asyncio.to_thread(self.client.request, "demo", command)
+                    await asyncio.to_thread(self.client.request, mode, command)
                 except ValueError as exc:
                     self.notify(str(exc), severity="error", markup=False)
                 await self.action_refresh_queue()
 
-        self.push_screen(Confirm(label + " · " + row["name"], "仅影响本次演示队列。"), submit)
+        self.push_screen(Confirm(label + " · " + row["name"], detail), submit)
 
 
 def connect(args):
@@ -216,7 +244,7 @@ def connect(args):
         return 0
     selected = 0
     while True:
-        dashboard = Dashboard(client, selected)
+        dashboard = Dashboard(client, selected, control=args.control)
         choice = dashboard.run()
         if choice is None:
             return 0

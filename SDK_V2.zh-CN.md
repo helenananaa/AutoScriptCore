@@ -65,7 +65,7 @@ from autoscript_host.sdk_v2 import Console, GamePlugin, Group, Page, Resource, W
 | observe | 无 save、control。允许只读草稿计算，不得启停或改变托管。 |
 | 托管 | 仅保留已有授权范围。ALAS 可声明受保护的队列回调。APAS 不声明动作。 |
 
-**2.0.0 没有 /api/control。** control 仅预留 Python 接口，宿主不会调用。可用性、确认文字和客户端请求均不能授予执行权限。
+**宿主托管控制扩展**沿用冻结的 2.0.0 Python 接口。最初的宿主只预留 control，新版宿主在本机 --node --run 模式下接通已授权的 v2 操作。ALAS 提交给原生 control 回调，APAS 的插件 actions 仍为空。对于命令行已明确授权的 MuMu 编号，宿主可通过自身 LocalAgent 管理该实例的槽位。设备和游戏输入授权不从网页获取。
 
 ## 本机 HTTP
 
@@ -76,6 +76,8 @@ from autoscript_host.sdk_v2 import Console, GamePlugin, Group, Page, Resource, W
 | GET /api/overview | 原 version 仍为 1，新增 plugin_api 按游戏 ID 映射到 1 或 2。 |
 | GET /api/instance/{key}/state 或 /settings | 公共状态或设置字典，key 为 overview.profiles 中的 id。 |
 | GET /api/instance/{key}/workspace | 完整 Workspace，v1 实例拒绝。 |
+| GET /api/instance/{key}/control | 仅托管节点且对应概要行 queue_control 为 true 时可申请确认。返回 id、action、confirmation 和一次性 revision。 |
+| POST /api/control | 提交 id、action、revision、confirmed。仅允许当前可用的 resume 或 pause。确认版本绑定实例、动作与队列状态，90 秒有效。提交时复核原生操作版本或 MuMu 计划版本，拒绝重复提交。 |
 | POST /api/preview | 单个 Page，禁止写入。 |
 | POST /api/settings | 保存成功返回包含 message 的字典。 |
 

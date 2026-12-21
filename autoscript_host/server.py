@@ -143,7 +143,9 @@ def create_app(host, port, *, api_only=False):
 
     @app.post("/api/{operation}")
     async def command(operation: str, request: Request):
-        if operation not in {"demo", "settings", "plugins", "preview"}:
+        if operation not in {"demo", "settings", "plugins", "preview", "control"} or (
+            operation == "control" and host.controls is None
+        ):
             return JSONResponse({"message": "未知操作"}, 404)
         if (
             request.headers.get("x-alas-session") != host.session
@@ -173,7 +175,8 @@ def create_app(host, port, *, api_only=False):
             handler = host.preview if operation == "preview" else host.save
             return await run_in_threadpool(handler, data["id"], data["revision"], data["changes"])
         require_fields(data, {"id", "action", "revision"})
-        return await run_in_threadpool(host.demo_action, data["id"], data["action"], data["revision"])
+        handler = host.controls.execute if operation == "control" else host.demo_action
+        return await run_in_threadpool(handler, data["id"], data["action"], data["revision"])
 
     for game, group in host.groups.items():
         server = group.native_server

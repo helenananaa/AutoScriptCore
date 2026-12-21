@@ -17,6 +17,7 @@ from tests.test_operator_console import stub_service as stub_service  # noqa: PL
 from tests.test_operator_console import windows
 
 from autoscript_core import AgentError
+from autoscript_host.control import ManagedControls
 from autoscript_host.plugins import Registry
 from autoscript_host.server import create_app
 from autoscript_host.service import Host, configured
@@ -91,6 +92,8 @@ def test_managed_mix(tmp_path, fake_driver, slots, monkeypatch, dual):
     args.manage_mumu = [3]
     node, homes = configured(args)
     host = Host(node, homes, registry=Registry(tmp_path / "plugins", v2=args.sdk_v2))
+    if dual:
+        host.controls = ManagedControls(host, args.manage_mumu)
     slot = node.drivers["mumu-3"]
     with (
         node.open(),
@@ -143,6 +146,39 @@ def test_managed_mix(tmp_path, fake_driver, slots, monkeypatch, dual):
                             next(p for p in workspace["pages"] if p["id"] == "home")["status"]
                             == "unavailable"
                         )
+                assert all(r.get("queue_control") for r in view["profiles"])
+                headers = {"x-alas-client": "1", "x-alas-session": view["session"]}
+                for key in ("ship", "mumu-3"):
+                    review = c.get(f"/api/instance/{key}/control", headers=headers)
+                    assert review.status_code == 200, review.text
+                    command = review.json()
+                    assert command.pop("confirmation") and command["action"] == "pause"
+                    command["confirmed"] = True
+                    assert (
+                        c.post("/api/control", json=command, headers={"x-alas-client": "1"}).status_code
+                        == 403
+                    )
+                    assert (
+                        c.post(
+                            "/api/control", json={**command, "confirmed": False}, headers=headers
+                        ).status_code
+                        == 422
+                    )
+                    for invalid in (
+                        {"action": "resume"},
+                        {"revision": "stale"},
+                        {"command": "start"},
+                        {"id": "missing"},
+                    ):
+                        assert (
+                            c.post("/api/control", json={**command, **invalid}, headers=headers).status_code
+                            == 409
+                        )
+                    reply = c.post("/api/control", json=command, headers=headers)
+                    assert reply.status_code == 200, reply.text
+                    assert c.post("/api/control", json=command, headers=headers).status_code == 409
+                assert node.records["ship"].phase == "paused"
+                assert node.records["mumu-3"].phase == "draining"
             else:
                 assert (
                     c.get("/alas/api/state/0", headers={"x-alas-client": "1"}).json()["view"]["queue"][
@@ -153,6 +189,19 @@ def test_managed_mix(tmp_path, fake_driver, slots, monkeypatch, dual):
                 home = c.get("/apas/api/state/0", headers={"x-console-client": "1"}).json()
                 assert home["view"]["payload"]["runtime"]["goal"] == "foreground"
                 assert home["nodes"][0]["used"] == 1
+            if dual:
+                slot.driver.worker.join(4)
+                node.tick()
+                assert not vm.on and node.used == 0
+                for key in ("ship", "mumu-3"):
+                    review = c.get(f"/api/instance/{key}/control", headers=headers)
+                    assert review.status_code == 200, review.text
+                    command = review.json()
+                    assert command.pop("confirmation") and command["action"] == "resume"
+                    reply = c.post("/api/control", json={**command, "confirmed": True}, headers=headers)
+                    assert reply.status_code == 200, reply.text
+                    assert node.records[key].phase == "queued"
+                    node.pause(key)
             node.shutdown()
             slot.driver.worker.join(4)
             node.tick()

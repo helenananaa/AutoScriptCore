@@ -17,8 +17,11 @@ from apas.demo import mixed
 from fastapi.testclient import TestClient
 from textual.widgets import DataTable
 
-from autoscript_core import AgentError
-from autoscript_core.agent.demo import Clock
+from autoscript_core import AgentError, Journal, LocalAgent
+from autoscript_core.agent.demo import Clock, ExampleGame
+from autoscript_core.agent.model import Policy, Profile
+from autoscript_host import sdk_v2
+from autoscript_host.control import ManagedControls
 from autoscript_host.plugins import Registry
 from autoscript_host.server import create_app
 from autoscript_host.service import Host, serve_host
@@ -63,17 +66,40 @@ def test_observe_both_without_ownership(tmp_path):
 
 
 @contextmanager
-def demo_server(plugins_dir=None, *, sdk_v2=()):
+def offline_control(directory):
+    """A managed queue with an in-memory driver. No external plugins or background ticks."""
+    clock = Clock()
+    key = "mumu-9"
+    bindings = [(Profile(key, "apas", "alias", enabled=False), ExampleGame("test", clock))]
+    node = LocalAgent(Journal(directory, "test"), Policy(slots=1), bindings, clock=clock)
+
+    def bind(*args):
+        console = sdk_v2.Console("离线测试", dict, device_label="测试设备", workspace=sdk_v2.Workspace)
+        return sdk_v2.Group({key: console})
+
+    plugin = sdk_v2.GamePlugin("apas", bind)
+    host = Host(node, registry=Registry(directory / "plugins", v2=["apas"]), plugins={"apas": plugin})
+    host.controls = ManagedControls(host, [9])
+    with node.open():
+        yield host
+
+
+@contextmanager
+def demo_server(plugins_dir=None, *, sdk_v2=(), managed_test=False):
     with (
         TemporaryDirectory() as empty,
         socket.socket() as sock,
-        serve_host(
-            SimpleNamespace(
-                demo=True,
-                slots=1,
-                plugins_dir=plugins_dir or Path(empty),
-                manage_plugins=True,
-                sdk_v2=sdk_v2,
+        (
+            offline_control(Path(empty))
+            if managed_test
+            else serve_host(
+                SimpleNamespace(
+                    demo=True,
+                    slots=1,
+                    plugins_dir=plugins_dir or Path(empty),
+                    manage_plugins=True,
+                    sdk_v2=sdk_v2,
+                )
             )
         ) as host,
     ):
@@ -101,6 +127,60 @@ def demo_server(plugins_dir=None, *, sdk_v2=()):
             server.should_exit = True
             worker.join(8)
             assert not worker.is_alive()
+
+
+def test_managed_confirmations(tmp_path, monkeypatch):
+    from autoscript_host import control
+
+    with offline_control(tmp_path) as host:
+        key = "mumu-9"
+        with pytest.raises(AgentError):
+            ManagedControls(host, []).prepare(key)
+        controls = host.controls
+        now = [1.0]
+        monkeypatch.setattr(control, "time", SimpleNamespace(monotonic=lambda: now[0]))
+        ticket = controls.prepare(key)["revision"]
+        now[0] += 91
+        with pytest.raises(AgentError):
+            controls.execute(key, "resume", ticket)
+        ticket = controls.prepare(key)["revision"]
+        host.node.drivers[key].config = "new"
+        with pytest.raises(AgentError):
+            controls.execute(key, "resume", ticket)
+        assert host.node.records[key].phase == "paused"
+        ticket = controls.prepare(key)["revision"]
+        host.node.wake(key)
+        with pytest.raises(AgentError):
+            controls.execute(key, "resume", ticket)
+        assert host.node.records[key].phase == "queued"
+        ticket = controls.prepare(key)["revision"]
+        host.node.shutdown()
+        with pytest.raises(AgentError):
+            controls.execute(key, "pause", ticket)
+
+
+def test_managed_terminal_confirmation():
+    async def exercise(port):
+        client = Client(port)
+        for authorized in (False, True):
+            app = Dashboard(client, control=authorized)
+            async with app.run_test(size=(110, 32)) as pilot:
+                await pilot.pause(0.2)
+                await pilot.press("s")
+                if authorized:
+                    await pilot.press("n")
+                    assert overview(client)["profiles"][0]["phase"] == "paused"
+                    await pilot.press("s", "y")
+                    await pilot.pause(0.2)
+                    assert overview(client)["profiles"][0]["phase"] == "queued"
+                    await pilot.press("x", "y")
+                    await pilot.pause(0.2)
+                assert len(app.screen_stack) == 1
+                assert overview(client)["profiles"][0]["phase"] == "paused"
+                await pilot.press("q")
+
+    with demo_server(managed_test=True) as port:
+        asyncio.run(exercise(port))
 
 
 def test_shared_permissions_and_capacity(tmp_path):

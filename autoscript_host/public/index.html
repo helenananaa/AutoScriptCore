@@ -42,7 +42,9 @@
         <div id="scope">
           <div id="parents">
             <button id="node" title="查看节点与设备"></button>
-            <div class="device"><select id="device" aria-label="选择设备"></select></div>
+            <button id="device" type="button" aria-label="选择设备" popovertarget="devices"
+              aria-haspopup="listbox" aria-expanded="false" aria-controls="devices" disabled></button>
+            <div id="devices" popover="auto" role="listbox" aria-label="设备列表"></div>
             <div id="games" role="group" aria-label="选择游戏"></div>
           </div>
           <div class="strip">

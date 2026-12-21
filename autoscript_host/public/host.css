@@ -120,7 +120,7 @@ header,
 .shell,
 .desk,
 #parents,
-.device,
+#device,
 #games,
 .strip,
 #profiles-list,
@@ -378,7 +378,7 @@ summary .icon {
   font-size: 14px;
 }
 #node,
-.device {
+#device {
   color: var(--secondary);
   gap: 0.44rem;
   flex: none;
@@ -393,29 +393,73 @@ summary .icon {
   text-overflow: ellipsis;
 }
 #node .icon:last-child,
-.device .icon:last-child {
+#device .icon:last-child {
   font-size: 12px;
   color: var(--muted);
 }
-.device select {
-  appearance: none;
-  padding: 0.25rem 1.1rem 0.25rem 1.42rem;
-  border-radius: 0.4rem;
-  max-width: 12rem;
+#device {
+  padding: 4px 8px;
+  max-width: 16rem;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+#device > span:nth-child(2) {
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.device {
-  position: relative;
-}
-.device .icon {
-  position: absolute;
-  pointer-events: none;
-}
-.device .icon:last-child {
-  right: 0;
-}
-.device select:hover {
+#device[aria-expanded='true'] {
   background: var(--soft);
+  color: var(--ink);
+}
+#device[aria-expanded='true'] .icon:last-child {
+  transform: rotate(180deg);
+}
+#devices {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  width: max-content;
+  max-width: min(24rem, calc(100vw - 24px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow:
+    0 4px 10px #00000008,
+    0 12px 34px #00000016;
+  font-size: 13px;
+}
+[data-dark] #devices {
+  box-shadow: 0 8px 32px #0005;
+}
+#devices button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 16px minmax(0, 1fr) 16px;
+  gap: 10px;
+  align-items: center;
+  min-height: 36px;
+  padding: 7px 10px;
+  color: var(--secondary);
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+}
+#devices button[aria-selected='true'] {
+  background: var(--active);
+  color: var(--ink);
+  font-weight: 600;
+}
+#devices button:focus-visible {
+  outline: 1px solid var(--muted);
+  outline-offset: -1px;
+}
+#devices button:hover {
+  color: var(--ink);
 }
 option {
   background: var(--paper);
@@ -675,8 +719,9 @@ dialog::backdrop {
   #node span:nth-child(2) {
     max-width: 7rem;
   }
-  .device select {
-    max-width: 10.5rem;
+  #device {
+    max-width: 48%;
+    padding-inline: 4px;
   }
   #profiles-list button {
     padding-inline: 0.65rem;

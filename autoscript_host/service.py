@@ -12,6 +12,7 @@ from autoscript_core.agent.runtime import background
 from autoscript_core.agent.state import Journal
 
 from . import sdk_v2
+from .control import ManagedControls
 from .node_config import configured
 from .plugins import Registry
 from .sdk import validate_changes
@@ -24,6 +25,7 @@ class Workspace:
         self.session = secrets.token_urlsafe(32)
         self.groups, self.links, self.consoles, self.hubs = {}, {}, {}, {}
         self.manage_plugins = False
+        self.controls = None
 
     def attach(self, game, keys, views=None, settings=None):
         group = self.plugins[game].bind(self.node, keys, views, self.demo, settings)
@@ -53,6 +55,9 @@ class Workspace:
     def instance(self, key, section):
         require(key in self.consoles, "实例不存在")
         console = self.consoles[key]
+        if section == "control":
+            require(self.controls is not None, "当前服务未授权实机队列控制")
+            return self.controls.prepare(key)
         if section == "workspace":
             return sdk_v2.workspace_payload(console, observe=self.node is None, demo=self.demo)
         if section == "state":
@@ -93,6 +98,8 @@ class Host(Workspace):
             for row in view["profiles"]:
                 name = row["id"]
                 row["index"], row["name"] = self.links[name]
+                if self.controls and name in self.controls:
+                    row["queue_control"] = True
                 if self.demo:
                     record = self.node.records[name]
                     old, revision = self._revisions.get(name, (None, ""))
@@ -210,6 +217,8 @@ def serve_host(args):
         else:
             node, _ = configured(args, plugins)
             host = Host(node, settings=args.settings_dir, registry=registry, plugins=plugins)
+            if getattr(args, "run", False):
+                host.controls = ManagedControls(host, args.manage_mumu)
             stack.enter_context(background(node))
             with node.synchronized():
                 for key in args.resume:

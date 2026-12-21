@@ -15,6 +15,7 @@ import {
 import { createDashboard, phases, modes, progress } from './dashboard.js'
 
 import { icon } from './ui.js'
+import { devicePicker } from './device-picker.js'
 import { pageRenderer, showPreview } from './workspace.js'
 let workspace, pageId, renderPage, navKey
 const body = $('#body')
@@ -82,8 +83,7 @@ glyphButton('#refresh', 'RefreshCw', () => navigate(route, true))
 glyphButton('#profiles', 'Settings2', () => go('queue'))
 $('#node').onclick = () => go('devices')
 $('#capacity').onclick = () => go('queue')
-$('.device').prepend(icon('Smartphone'))
-$('.device').append(icon('ChevronDown'))
+const renderDevice = devicePicker(selectDevice)
 $('#native').append(icon('ExternalLink'))
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') hideMenu()
@@ -123,9 +123,7 @@ function selectProfile(id) {
 function visibleProfiles() {
   return data.profiles.filter((p) => !scope || data.devices[p.id] === scope)
 }
-$('#device').onchange = (e) => {
-  const next = e.target.value
-  e.target.value = scope
+function selectDevice(next) {
   if (next === scope) return
   const candidates = data.profiles.filter((p) => !next || data.devices[p.id] === next)
   const target = candidates.find((p) => p.id === row?.id) || candidates[0]
@@ -174,11 +172,7 @@ function renderScope() {
     const focusGame = $('#games').contains(document.activeElement)
     scopeKey = key
     $('#node').replaceChildren(icon('Server'), el('span', '本机 · ' + data.node), icon('ChevronRight'))
-    $('#device').replaceChildren(
-      new Option('全部设备', ''),
-      ...[...new Set(Object.values(data.devices))].map((d) => new Option(d, d)),
-    )
-    $('#device').value = scope
+    renderDevice(data.devices, scope)
     $('#games').replaceChildren(
       ...games.map((game) => {
         const b = button(data.games[game], () => {
@@ -302,44 +296,47 @@ function renderTree() {
   })
 }
 function queueButton(p, large = false, packet) {
-  const resume = p.phase === 'paused'
+  const resume = p.phase === 'paused' || (p.queue_control && p.phase === 'failed')
   const label = resume ? '加入队列' : '暂停托管'
-  if (!data.demo) {
+  if (!data.demo && !p.queue_control) {
     const b = button(
       data.observe ? '查看设备' : '查看账号队列',
       () => go(data.observe ? 'devices' : 'queue'),
       'primary',
     )
     b.prepend(icon(data.observe ? 'Smartphone' : 'ListOrdered'))
-    const action = packet?.actions.find(
-      (a) => a.id === (resume || p.phase === 'failed' ? 'resume' : 'pause'),
-    )
-    if (action) b.dataset.reason = action.enabled ? '当前服务未开放实机队列控制' : action.reason
     return b
   }
-  const b = button(
-    label,
-    () => command(p, resume ? 'resume' : 'pause', label),
-    large ? 'primary' : 'secondary',
-  )
+  const operation = resume ? 'resume' : 'pause'
+  const b = button(label, () => command(p, operation, label), large ? 'primary' : 'secondary')
   b.prepend(icon(resume ? 'Play' : 'Pause'))
-  b.disabled = pending || broken || data.closing || ['failed', 'blocked', 'draining'].includes(p.phase)
+  const permission = p.queue_control && packet?.actions.find((a) => a.id === operation)
+  const disabled = ['blocked', 'draining'].includes(p.phase) || (data.demo && p.phase === 'failed')
+  b.disabled = pending || broken || data.closing || disabled || (permission && !permission.enabled)
+  if (permission && !permission.enabled) b.dataset.reason = permission.reason
+  if (disabled) b.title = '请等待交接完成或核实实例状态'
   return b
 }
 async function command(p, action, label) {
-  if (pending || !data.demo || broken) return
+  if (pending || (!data.demo && !p.queue_control) || broken) return
   const active = generation
-  if (
-    !(await confirmAction(label + ' · ' + p.name, '只更改本次模拟队列，不会连接设备。')) ||
-    active !== generation
-  )
-    return
+  const demo = data.demo
   pending = true
   try {
-    await api('demo', { id: p.id, action, revision: p.revision })
-    info()
+    const review = demo
+      ? { action, revision: p.revision, confirmation: '只更改本次模拟队列，不会连接设备。' }
+      : await api('instance/' + p.id + '/control')
+    if (active !== generation) return
+    if (review.action !== action || (!demo && review.id !== p.id))
+      throw Error('队列已变化，请刷新后再操作。')
+    const detail = demo
+      ? review.confirmation
+      : [data.games[p.game], data.devices[p.id], p.id].join(' · ') + '\n\n' + review.confirmation
+    if (!(await confirmAction(label + ' · ' + p.name, detail)) || active !== generation || broken) return
+    const result = await api(demo ? 'demo' : 'control', { id: p.id, action, revision: review.revision })
+    if (active === generation) info(result.message || '')
   } catch (e) {
-    info(e.message, true)
+    if (active === generation) info(e.message, true)
   } finally {
     pending = false
     if (active === generation) refresh(active)
@@ -412,7 +409,7 @@ function renderFleet() {
     const mode = el('div', modes[p.mode])
     if (p.priority != null) mode.append(el('small', '优先级 ' + p.priority))
     const actions = el('div', null, 'actions')
-    if (data.demo && !devices) actions.append(queueButton(p))
+    if ((data.demo || p.queue_control) && !devices) actions.append(queueButton(p))
     const enter = button(
       '进入实例',
       () => {

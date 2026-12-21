@@ -48,7 +48,7 @@ def main(argv=None):
     parser.add_argument("--slots", type=int, choices=(1, 2, 3), help="演示并发数")
     parser.add_argument("--open", action="store_true")
     parser.add_argument("--api-only", action="store_true", help="无需构建 Web，仍可连接终端")
-    parser.add_argument("--control", action="store_true", help="TUI 允许确认后操作真实 ALAS")
+    parser.add_argument("--control", action="store_true", help="TUI 允许确认后操作托管队列和编辑配置")
     parser.add_argument("--snapshot", action="store_true", help="TUI 读取一次公开状态")
     parser.add_argument("--repo", type=Path)
     parser.add_argument(
@@ -74,7 +74,10 @@ def main(argv=None):
         parser.error("端口范围为 1024–65535")
     if args.resume and not args.run:
         parser.error("--resume 需要 --node 和 --run")
-    if args.tui and args.api_only or args.control and args.snapshot:
+    if args.snapshot:
+        # The v2 terminal launcher supplies --control, but a snapshot is always read-only.
+        args.control = False
+    if args.tui and args.api_only:
         parser.error("请核对终端选项")
     if not args.node and (
         args.manage_mumu or args.null_render or args.run or args.reconcile or args.settings_dir
