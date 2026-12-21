@@ -1,35 +1,58 @@
 # AutoScriptCore
 
-本机多游戏自动化框架。宿主管理一个共享队列，WebUI 和 TUI 共用实例、任务配置、日志和运行记录。游戏插件实现驱动、任务逻辑和展示数据。SDK v2 使用公共工作台，v1 保留兼容入口。
+让多个游戏账号共用一台机器的运行资源。AutoScriptCore 负责排队、分配槽位和安全交接，游戏插件负责判断任务、操作设备和核验结果。WebUI 与 TUI 共用同一份运行状态和配置。
 
-## SDK v2 公共工作台
+[快速体验](#快速体验) · [生态项目](#生态项目) · [插件开发](SDK_V2.zh-CN.md) · [Master 与自治节点设计](docs/architecture.zh-CN.md) · [GPL-3.0-only](LICENSE)
 
-本机安装了两个 v2 入口时，双击 [AutoScript-v2.cmd](AutoScript-v2.cmd) 进入共享模拟队列。新版启动器启用本机已安装插件的启停管理。对应的命令为 `AutoScript.cmd --demo --manage-plugins --sdk-v2 alas --sdk-v2 apas --open`。只切换一个已安装的游戏时保留对应的 `--sdk-v2` 选项。原启动器仍默认加载 v1。
+**当前支持单机多游戏调度。** 关闭浏览器或终端不会停止后台宿主。跨机管理、断线自治和账号迁移处于设计阶段。
 
-从本机节点选择设备、游戏与账号。左侧上方随游戏显示业务页面，中间可搜索配置字段，底部固定节点、队列和插件管理。总览优先展示六项资源，统计页列出全部。显示未知值时请查看数据来源和提示。
+![AutoScriptCore 公共工作台，展示两款游戏、多个模拟账号、任务队列、资源及运行日志](docs/overview.png)
 
-支持试算的账号可在配置中编辑多项草稿，点击“试算草稿”后关闭结果即可继续修改。只有确认保存才提交。若另一窗口已保存，先点“对比修改”查看差异，取消可保留当前草稿。终端按 Enter 进入公共工作台，P 循环插件页面，E 编辑，F6 试算，Ctrl+S 对比后按 Y 保存。观测模式不允许写入 v2 配置。使用已核验的本机节点运行 `AutoScript-v2.cmd --node 节点文件 --run --open` 时，公共界面可以确认入队和暂停。APAS 还需逐个指定 `--manage-mumu 编号`。详见[本机授权与预检](LOCAL_HOST.zh-CN.md)。
+*图中为安装 ALAS 与 APAS 适配器后的模拟环境。下方快速体验使用仓库自带的果园插件。*
 
-## 试用
+## 生态项目
 
-配套环境已就绪时，双击 [AutoScript.cmd](AutoScript.cmd) 启动本机模拟服务。浏览器访问 [本机总览](http://127.0.0.1:25570/)，在顶部按设备、游戏和账号切换工作区。[AutoScript-TUI.cmd](AutoScript-TUI.cmd) 连接同一服务。未指定实机模式时，内置演示不启动游戏或访问设备。
+| 项目 | 游戏 | 插件提供的能力 |
+| --- | --- | --- |
+| [ALAS · AzurLaneAutoScript-Headless](https://github.com/helenananaa/AzurLaneAutoScript-Headless) | 碧蓝航线 | 日用调度、出击额度、执行记录、实例状态和原生配置 |
+| [APAS · AzurPromiliaAutoScript](https://github.com/helenananaa/AzurPromiliaAutoScript) | 蓝色星原 | 家园农田、库存与生产、联合规划试算、设备观测和任务配置 |
 
-- [AzurPilot 组件来源与构建](frontend/UPSTREAM.md) 记录直接复用的源码、适配范围与许可证。
-- [宿主插件 SDK v2.0.0](SDK_V2.zh-CN.md) 定义工作台、组件、试算和权限，附[独立验收脚本](tools/test-plugin-v2.ps1)。
-- [安装和编写插件](PLUGINS.zh-CN.md) 介绍游戏接入、配置协议和启停方式。
-- [本机操作手册](LOCAL_HOST.zh-CN.md) 介绍观测、预检、托管授权和异常恢复。
-- [果园示例](examples/orchard/plugin.py) 只提供 Python 和清单，可以独立试用。
-- [底层库说明](CORE.md) 保留 v0.1.0 wheel 的提取、兼容性与迁移记录。当前宿主集成进度以本文和操作手册为准。
+两个项目都可独立使用。接入统一队列时，请先确认客户端包含对应的 `core_plugin_v2.py` 和 `requirements-core.txt`。APAS 的 [v2 入口](https://github.com/helenananaa/AzurPromiliaAutoScript/blob/279f9c40a82cb3e9276751bb6272cf59cb3bb29f/apas/core_plugin_v2.py) 已公开。ALAS 联调使用的适配器位于 `python/alas_headless/core_plugin_v2.py`，公开的 `main` 在 `570eb74` 时尚未包含它。详见[接入与版本说明](PLUGINS.zh-CN.md)。
 
-## 分层
+## 快速体验
 
-| 模块 | 职责 |
-| --- | --- |
-| [autoscript_core](src/autoscript_core/) | 无第三方依赖的执行库，管理容量、优先级、交接、锁和状态恢复 |
-| [autoscript_host](autoscript_host/) | 可选应用，加载插件并提供本机 API、公共网页和终端 |
-| 游戏仓库 | 原生调度、账号核验、设备生命周期、任务结果和设置校验 |
-| 本地扩展 | 通过 [API v2](autoscript_host/sdk_v2.py) 或 [API v1](autoscript_host/sdk.py) 接入，可复用全部公共界面 |
+只需本仓库、Git 和 [uv](https://github.com/astral-sh/uv)。以下命令适用于 Windows PowerShell，在仓库内创建独立的 Python 3.11 环境。首次安装需要下载依赖。演示不需要游戏账号、模拟器或 Node.js。
 
-两个项目的独立入口仍可使用。只有在同一宿主注册的实例才共享槽位。实机操作依然受各游戏的原生授权和安全检查约束。混合队列的自动化测试使用模拟设备。
+```powershell
+git clone https://github.com/helenananaa/AutoScriptCore.git
+cd AutoScriptCore
+uv venv --python 3.11 .venv
+$python = ".\.venv\Scripts\python.exe"
+uv pip install --python $python -r requirements-host.txt .
+& $python -m autoscript_host plugins --plugins-dir .venv/demo-plugins install examples/orchard_v2
+& $python -m autoscript_host plugins --plugins-dir .venv/demo-plugins enable orchard2
+& $python -m autoscript_host --plugins-dir .venv/demo-plugins --demo --open
+```
 
-源代码和授权说明见 [LICENSE](LICENSE)、[核心来源](NOTICE.md) 和 [宿主来源](autoscript_host/NOTICE.md)。
+打开[本机工作台](http://127.0.0.1:25570/)，选择“果园巡检”，将预计采摘数改为 7，点击“试算草稿”。应看到剩余 2 颗。关闭试算后，修改仍在草稿中。只有确认保存才会更新本次演示的配置。
+
+同一终端再次启动时，直接运行最后一行。新开终端时，先在仓库根目录重新定义 `$python`。在另一个终端运行 `.\.venv\Scripts\python.exe -m autoscript_host --tui` 可连接同一服务。用 Ctrl+C 停止后台宿主。
+
+## 接入游戏
+
+- **安装与版本**　按[插件指南](PLUGINS.zh-CN.md)准备相邻的客户端仓库和共享环境。上面的果园示例使用独立环境。游戏端还需要各自的依赖与已核验的核心库。
+- **选择实例**　顶部按设备、游戏和账号切换。侧栏显示当前插件的页面和任务配置。总览展示资源、任务与日志，统计页可查看完整资源列表。
+- **运行与授权**　两款 v2 插件均已安装时，双击 [AutoScript-v2.cmd](AutoScript-v2.cmd) 启动模拟服务。只安装 APAS 时可运行 `.\AutoScript.cmd --demo --sdk-v2 apas --open`。实机运行前请阅读[本机操作与恢复手册](LOCAL_HOST.zh-CN.md)，先预检，再按需授权。请勿直接公开本机端口。
+- **编写插件**　从[果园 v2 示例](examples/orchard_v2/plugin.py)和 [SDK v2 协议](SDK_V2.zh-CN.md)开始。插件返回配置、资源和结构化页面，公共界面负责渲染。插件在宿主进程中运行，仅安装可信代码。
+
+## 调度架构
+
+当前 [LocalAgent](src/autoscript_core/agent/node.py) 在一台机器上维护共享队列。只有注册到同一节点的实例才共享槽位。释放槽位前必须核验上一个会话已经退出。遇到无法确认的占用，节点会保留记录，等待核对。
+
+[Master 与自治执行节点提案](docs/architecture.zh-CN.md) 规划了三个层级。Master 管理跨机分配和账号归属，Node 持有本地队列与设备，游戏插件执行具体任务。设计优先保证断线期间既有计划可以继续，并避免失联账号在另一台机器上重复启动。文档包含拓扑图、故障处理、重连顺序和六阶段验收条件。
+
+## 开发与许可
+
+- [执行库](CORE.md) · [本机宿主](autoscript_host/) · [前端来源和构建](frontend/UPSTREAM.md) · [集成测试](integration/)
+- 项目按 **[GNU GPL v3.0 only](LICENSE)** 发布。来源与修改记录见[核心声明](NOTICE.md)和[宿主声明](autoscript_host/NOTICE.md)。
+- 公共界面复用了 [AzurPilot](https://github.com/wess09/AzurPilot) 的部分源码。随附的 [React](autoscript_host/public/react.LICENSE)、[Lucide](autoscript_host/public/lucide.LICENSE) 和 [JetBrains Mono](autoscript_host/public/JetBrainsMono-OFL-LICENSE) 保留各自的许可声明。

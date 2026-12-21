@@ -4,12 +4,27 @@
 
 ## 本地安装
 
-建议在专用父目录内放置 AutoScriptCore 与所需游戏仓库，避免覆盖其他开发环境。Windows 使用 PowerShell 7、Python 3.11 和 uv。项目脚本创建父目录的专用 `.venv`，安装公共控制台依赖，校验两个客户端固定的离线核心库。公共前端随宿主提供，不需要 Node.js。
+建议在专用父目录内放置 AutoScriptCore 与所需游戏仓库，避免覆盖其他开发环境。Windows 使用 PowerShell 7、Python 3.11 和 uv。项目脚本创建父目录的专用 `.venv`，安装公共控制台依赖，校验所选客户端固定的离线核心库。公共前端随宿主提供，不需要 Node.js。
 
-| 本地游戏仓库名 | 本次验证版本 | 注册入口 |
+| 客户端仓库 | v2 联调版本 | v2 入口 |
 | --- | --- | --- |
-| AzurLaneAutoScript-Headless | `9666c11`，codex/plugin-framework | `python/alas_headless/core_plugin.py` |
-| AzurPromiliaAutoScript | `666fe75`，codex/apas-plugin-framework | `apas/core_plugin.py` |
+| [AzurLaneAutoScript-Headless](https://github.com/helenananaa/AzurLaneAutoScript-Headless) | 本地 `44dd9f3`，公开 `main` 的 `570eb74` 尚未包含入口 | `python/alas_headless/core_plugin_v2.py` |
+| [AzurPromiliaAutoScript](https://github.com/helenananaa/AzurPromiliaAutoScript) | [`279f9c4`](https://github.com/helenananaa/AzurPromiliaAutoScript/commit/279f9c40a82cb3e9276751bb6272cf59cb3bb29f) | `apas/core_plugin_v2.py` |
+
+### 仅安装 APAS
+
+在新的专用工作目录内执行以下命令。先从本仓库构建 wheel，安装脚本会核对客户端要求的哈希。若哈希不同，核对客户端要求的 Core 版本，不要跳过校验。
+
+```powershell
+git clone https://github.com/helenananaa/AutoScriptCore.git
+git clone https://github.com/helenananaa/AzurPromiliaAutoScript.git
+cd AutoScriptCore
+uv build --wheel --out-dir dist
+pwsh -File tools/setup-local.ps1 -Games apas
+.\AutoScript.cmd --demo --sdk-v2 apas --open
+```
+
+### 其他安装方式
 
 在 AutoScriptCore 目录按需运行一种安装方式。双游戏默认使用 `pwsh -File tools/setup-local.ps1`。只安装一个游戏可加 `-Games alas` 或 `-Games apas`。只使用本地扩展可加 `-Games none`。如需原游戏的专属网页，加 `-NativeWeb` 并安装 Node.js 22.12 以上。已有环境可在忽略提交的 `AutoScript.python.local` 中用一行指定专用 Python 的绝对路径。
 
