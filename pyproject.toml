@@ -1,0 +1,17 @@
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "autoscript-core"
+version = "0.1.0"
+description = "Local capacity sharing and runtime contracts for game automation clients"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+license = "GPL-3.0-only"
+license-files = ["LICENSE", "NOTICE.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
