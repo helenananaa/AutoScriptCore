@@ -6,6 +6,8 @@ import socket
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +19,7 @@ from textual.widgets import DataTable
 
 from autoscript_core import AgentError
 from autoscript_core.agent.demo import Clock
+from autoscript_host.plugins import Registry
 from autoscript_host.server import create_app
 from autoscript_host.service import Host, serve_host
 from autoscript_host.terminal import Dashboard, detail, overview
@@ -34,6 +37,7 @@ def test_observe_both_without_ownership(tmp_path):
         file=path,
         serial=None,
         adb="unused",
+        plugins_dir=tmp_path / "plugins",
         ships=[ManagedInstance("未启用", tmp_path / "missing")],
     )
     with (
@@ -59,8 +63,14 @@ def test_observe_both_without_ownership(tmp_path):
 
 
 @contextmanager
-def demo_server():
-    with socket.socket() as sock, serve_host(SimpleNamespace(demo=True, slots=1)) as host:
+def demo_server(plugins_dir=None):
+    with (
+        TemporaryDirectory() as empty,
+        socket.socket() as sock,
+        serve_host(
+            SimpleNamespace(demo=True, slots=1, plugins_dir=plugins_dir or Path(empty), manage_plugins=True)
+        ) as host,
+    ):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
         server = uvicorn.Server(
@@ -90,7 +100,7 @@ def demo_server():
 def test_shared_permissions_and_capacity(tmp_path):
     clock = Clock()
     views, node = mixed(tmp_path, clock=clock)
-    host = Host(node, views[:2], demo=True)
+    host = Host(node, views[:2], demo=True, registry=Registry(tmp_path / "plugins"))
     app = create_app(host, 25570, api_only=True)
     a, p = {"X-ALAS-Client": "1"}, {"X-Console-Client": "1"}
     with node.open(), TestClient(app, base_url="http://127.0.0.1:25570") as c:

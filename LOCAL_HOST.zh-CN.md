@@ -6,8 +6,8 @@
 
 在本目录双击 [AutoScript.cmd](AutoScript.cmd)，会启动模拟服务并打开 [本机总览](http://127.0.0.1:25570/)。保持窗口打开，再双击 [AutoScript-TUI.cmd](AutoScript-TUI.cmd)。演示包含两个星原实例和一个碧蓝航线实例。默认共用一个槽位，不读取实际设备、游戏配置或登录信息。
 
-- 网页点“进入实例”查看游戏原有页面。左上角返回总览，两款游戏共用明暗主题。
-- 终端使用上下键和 Enter 选择实例。实例中按 Q 返回总览，再按 Q 断开终端。
+- 网页点“进入实例”打开公共工作台。可搜索任务、查看日志和运行记录、核对配置差异。构建过原生网页时可从“游戏专属页面”跳转。
+- 终端使用上下键和 Enter 打开公共工作台，1 / 2 / 3 查看总览、日志、记录，E 编辑配置，Ctrl+S 后按 Y 确认。Q 返回。总览按 N 可进入插件专属终端。
 - 演示中可在总览确认暂停或加入队列。终端对应 X 和 S，按 Y 确认。可在另一端观察排位与交接。
 - 关闭浏览器或终端不会停止后台。在服务窗口按 Ctrl+C 请求协作退出。实机下须等待原生会话完成清理。
 
@@ -58,14 +58,14 @@
 
 ## 代码与安装
 
-三个独立 Git 工作树放在同一父目录下，分别命名为 `AutoScriptCore`、`AzurLaneAutoScript-Headless`、`AzurPromiliaAutoScript`。使用三边对应的 `codex/local-host` 版本。请为这组工作树使用独立的父目录和虚拟环境。
+三个独立 Git 工作树放在同一父目录下，分别命名为 `AutoScriptCore`、`AzurLaneAutoScript-Headless`、`AzurPromiliaAutoScript`。使用三边包含插件适配器的配套版本，见 [插件说明](PLUGINS.zh-CN.md)。请为这组工作树使用独立的父目录和虚拟环境。
 
 ```powershell
 pwsh -File .\tools\setup-local.ps1 -TestDependencies
 ```
 
-需要 Python 3.11、uv 和 PowerShell 7。构建 Web 还需要 Node.js 22.12 以上。脚本使用父目录的专用 `.venv`，校验两端固定的 wheel 哈希，在控制台环境和 ALAS 工作树的 Python 模块目录安装同一离线包。ALAS 启动器不会依赖继承的 PYTHONPATH。构建 wheel 使用 uv 0.13.12，或将已核验的 `autoscript_core-0.1.0-py3-none-any.whl` 放到本目录的 `dist`。脚本不修改游戏 Python、账号配置或模拟器。
+需要 Python 3.11、uv 和 PowerShell 7。公共网页无需 Node.js。可选的两个原生网页用 `-NativeWeb` 构建，需要 Node.js 22.12 以上。脚本使用父目录的专用 `.venv`，校验两端固定的 wheel 哈希，在控制台环境和 ALAS 工作树的 Python 模块目录安装同一离线包。ALAS 启动器不会依赖继承的 PYTHONPATH。构建 wheel 使用 uv 0.13.12，或将已核验的 `autoscript_core-0.1.0-py3-none-any.whl` 放到本目录的 `dist`。脚本不修改游戏 Python、账号配置或模拟器。
 
-公共 wheel 保持无第三方依赖。可选宿主 [autoscript_host](autoscript_host/) 随本工作树提供，按游戏挂载两套本机接口，沿用原窗口的验证、表单和 WebSocket。统一概览在 `/api/overview`，原生页面在 `/alas/` 和 `/apas/`。APAS CLI 可加 `--shared --connect 25570`。服务只监听回环地址，不提供远端设备接入。
+公共 wheel 保持无第三方依赖。可选宿主 [autoscript_host](autoscript_host/) 随本工作树提供，按游戏挂载两套本机接口，沿用原窗口的验证、表单和 WebSocket。公共工作台在 `/console.html`，统一概览在 `/api/overview`，可选的原生页面在 `/alas/` 和 `/apas/`。APAS CLI 可加 `--shared --connect 25570`。服务只监听回环地址，不提供远端设备接入。
 
 验证使用模拟命令、原生调度入口、APAS 生命周期代码、Chrome 与 Textual。测试没有连接真实游戏，不代表实机长时间轮换已验证。

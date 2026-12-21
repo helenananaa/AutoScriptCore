@@ -5,6 +5,7 @@ if errorlevel 1 exit /b 1
 set "PYTHONUTF8=1"
 set "PYTHONDONTWRITEBYTECODE=1"
 set "python=%~dp0..\.venv\Scripts\python.exe"
+if exist "%~dp0AutoScript.python.local" set /p "python="<"%~dp0AutoScript.python.local"
 if not exist "%python%" goto missing
 if "%~1"=="" (
   "%python%" -B -m autoscript_host --demo --open

@@ -1,5 +1,5 @@
 const $ = (s) => document.querySelector(s)
-const names = { alas: '碧蓝航线', apas: '蓝色星原' }
+let names = {}
 const phases = {
   starting: '启动中',
   busy: '运行中',
@@ -47,14 +47,25 @@ try {
   theme(choice ? choice === 'modern-dark' : matchMedia('(prefers-color-scheme:dark)').matches)
 } catch {}
 $('#theme').onclick = () => theme(!document.documentElement.hasAttribute('data-dark'))
-for (const tab of document.querySelectorAll('[data-filter]'))
-  tab.onclick = () => {
-    filter = tab.dataset.filter
-    document
-      .querySelectorAll('[data-filter]')
-      .forEach((t) => t.setAttribute('aria-pressed', String(t === tab)))
-    if (data) render()
+function filters(games) {
+  if (JSON.stringify(games) === JSON.stringify(names)) return
+  names = games
+  if (!names[filter]) filter = 'all'
+  const group = $('#filters')
+  group.replaceChildren()
+  for (const [id, name] of [['all', '全部'], ...Object.entries(names)]) {
+    const tab = document.createElement('button')
+    tab.dataset.filter = id
+    tab.textContent = name
+    tab.setAttribute('aria-pressed', String(id === filter))
+    tab.onclick = () => {
+      filter = id
+      for (const t of group.children) t.setAttribute('aria-pressed', String(t === tab))
+      render()
+    }
+    group.append(tab)
   }
+}
 function newRow(id) {
   const el = document.createElement('article')
   el.className = 'row'
@@ -81,15 +92,18 @@ function newRow(id) {
 }
 function render() {
   const rows = data.profiles
+  filters(data.games)
+  $('#empty').textContent = rows.length
+    ? '暂无匹配实例'
+    : '暂无实例，请在插件管理中检查启用状态和安装情况。'
   $('#mode').textContent = data.observe ? '本机观测' : data.demo ? '模拟演示' : '本机托管'
   $('#stats').style.display = data.observe ? 'none' : 'grid'
   $('#node').textContent =
     data.node + '　·　' + rows.length + ' 个实例　·　' + new Set(rows.map((r) => r.game)).size + ' 款游戏'
   $('#note').textContent = data.demo
-    ? '演示数据仅在本次服务中有效。进入实例可查看原生任务、家园状态和配置。'
+    ? '演示数据仅在本次服务中有效。进入实例可查看任务计划、记录与配置。'
     : '设备授权由主机管理。请在各游戏的实例页核对任务设置和运行状态。'
-  if (data.observe)
-    $('#note').textContent = '仅查看既有实例，不会启动或关闭游戏。星原观测偏好只在本次服务中保存。'
+  if (data.observe) $('#note').textContent = '仅查看既有实例，不会启动或关闭游戏。'
   const values = [
     data.used + ' / ' + data.slots,
     rows.filter((r) => r.phase === 'queued').length,
@@ -117,7 +131,8 @@ function render() {
       if (target.textContent !== v) target.textContent = v
     }
     const img = el.querySelector('img')
-    if (!img.src.endsWith('/' + r.game + '/mark.svg')) img.src = '/' + r.game + '/mark.svg'
+    const iconUrl = data.native[r.game] ? '/' + r.game + '/mark.svg' : '/host.svg'
+    if (!img.src.endsWith(iconUrl)) img.src = iconUrl
     set('strong', r.name)
     set('small', names[r.game] + ' · ' + r.game.toUpperCase())
     set('.phase', phases[r.phase])
@@ -137,10 +152,11 @@ function render() {
     )
     const btn = el.querySelector('button')
     btn.hidden = !data.demo
-    btn.disabled = !online || sending || data.closing || ['failed', 'blocked', 'draining'].includes(r.phase)
+    btn.disabled =
+      !online || sending || data.closing || ['failed', 'blocked', 'draining'].includes(r.phase)
     set('button', r.phase === 'paused' ? '加入队列' : '暂停托管')
     set('a', '进入实例 →')
-    el.querySelector('a').href = '/' + r.game + '/#/i/' + r.index + '/overview'
+    el.querySelector('a').href = '/console.html#' + encodeURIComponent(r.id) + '/overview'
   }
 }
 function warn(msg) {

@@ -1,0 +1,5 @@
+# Optional local application. The autoscript-core wheel has no third-party dependency.
+fastapi==0.168.3
+uvicorn==0.58.0
+websockets==17.4
+textual==8.2.8

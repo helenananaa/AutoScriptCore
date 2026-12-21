@@ -1,19 +1,65 @@
-"""One loopback listener. Each game's original HTTP and WebSocket guards remain in force."""
+"""Loopback API and common static frontend. Native pages are optional extensions."""
 
 import json
 from pathlib import Path
+from threading import Lock
 
-from alas_headless.webui import server as alas
-from autoscript import server as apas
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 
 from autoscript_core import AgentError
 
+from .plugins import Registry, unique
+
 STATIC = Path(__file__).parent / "public"
-GAMES = {"alas": alas, "apas": apas}
+
+
+class LocalOnly:
+    def __init__(self, app, port):
+        self.app = app
+        self.host = f"127.0.0.1:{port}"
+
+    async def __call__(self, scope, receive, send):
+        kind = scope["type"]
+        if kind not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        headers = Headers(scope=scope)
+        origins = headers.getlist("origin")
+        allowed = headers.getlist("host") == [self.host] and (
+            origins == ["http://" + self.host] or (not origins and kind == "http")
+        )
+        if scope["path"].startswith("/api/") and kind == "http":
+            allowed = allowed and headers.get("x-alas-client") == "1"
+        if not allowed:
+            if kind == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                await JSONResponse({"message": "仅允许本机同源访问"}, 403)(scope, receive, send)
+            return
+
+        async def secured(message):
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", []).extend(
+                    [
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"referrer-policy", b"no-referrer"),
+                        (b"cache-control", b"no-store"),
+                        (
+                            b"content-security-policy",
+                            (
+                                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                f"connect-src 'self' ws://{self.host}; frame-ancestors 'none'; "
+                                "base-uri 'none'; object-src 'none'; form-action 'none'"
+                            ).encode("ascii"),
+                        ),
+                    ]
+                )
+            await send(message)
+
+        return await self.app(scope, receive, secured)
 
 
 class NativeMount:
@@ -30,44 +76,92 @@ class NativeMount:
 
 def create_app(host, port, *, api_only=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(alas.LocalOnly, port=port)
+    app.add_middleware(LocalOnly, port=port)
+    management = Lock()
+    native = {}
+
+    @app.exception_handler(AgentError)
+    async def rejected(request, exc):
+        return JSONResponse({"message": str(exc)}, 409)
+
+    @app.exception_handler(ValueError)
+    @app.exception_handler(OSError)
+    async def invalid(request, exc):
+        return JSONResponse({"message": "无法读取或保存，请重新载入并核对实例状态"}, 409)
+
+    catalog = {r["id"]: r["name"] for r in host.registry.catalog() if r["id"] in host.plugins}
 
     @app.get("/api/overview")
     def overview():
-        return {**host.public(), "session": host.session}
+        return {**host.public(), "session": host.session, "games": catalog, "native": native}
 
-    @app.post("/api/demo")
-    async def demo(request: Request):
-        if not host.demo or request.headers.get("x-alas-session") != host.session:
-            return JSONResponse({"message": "演示会话已失效"}, 403)
+    @app.get("/api/instance/{key}/{section}")
+    def instance(key: str, section: str):
+        return host.instance(key, section)
+
+    @app.get("/api/plugins")
+    def plugins():
+        registry = Registry(host.registry.root)
+        return {
+            "plugins": registry.catalog(),
+            "revision": registry.revision,
+            "loaded": list(host.plugins),
+            "manage": host.manage_plugins,
+        }
+
+    def update(command):
+        require_fields(command, {"action", "id", "revision"})
+        if command["action"] not in ("disable", "enable"):
+            raise AgentError("网页仅可切换已安装插件")
+        with management:
+            registry = Registry(host.registry.root)
+            registry.update(command["action"], command["id"], command["revision"])
+            return plugins()
+
+    def require_fields(data, fields):
+        if set(data) != fields or not all(isinstance(data[k], str) for k in fields - {"changes"}):
+            raise AgentError("操作字段不正确")
+
+    @app.post("/api/{operation}")
+    async def command(operation: str, request: Request):
+        if operation not in {"demo", "settings", "plugins"}:
+            return JSONResponse({"message": "未知操作"}, 404)
+        if (
+            request.headers.get("x-alas-session") != host.session
+            or operation == "demo"
+            and not host.demo
+            or operation == "plugins"
+            and not host.manage_plugins
+        ):
+            return JSONResponse({"message": "会话已失效或没有权限"}, 403)
         if request.headers.get("content-type", "").partition(";")[0] != "application/json":
             return JSONResponse({"message": "请使用 JSON"}, 415)
         raw = bytearray()
         async for chunk in request.stream():
-            if len(raw) + len(chunk) > 2048:
+            if len(raw) + len(chunk) > (16384 if operation == "settings" else 2048):
                 return JSONResponse({"message": "请求过大"}, 413)
             raw.extend(chunk)
         try:
-            data = json.loads(raw, object_pairs_hook=apas._unique)
-            if (
-                not isinstance(data, dict)
-                or set(data) != {"id", "action", "revision", "confirmed"}
-                or data["confirmed"] is not True
-                or not all(type(data[k]) is str for k in ("id", "action", "revision"))
-            ):
+            data = json.loads(raw, object_pairs_hook=unique)
+            if not isinstance(data, dict) or data.pop("confirmed", None) is not True:
                 raise ValueError
         except (ValueError, RecursionError):
             return JSONResponse({"message": "请确认操作"}, 422)
-        try:
-            return await run_in_threadpool(
-                host.demo_action, data["id"], data["action"], data["revision"]
-            )
-        except AgentError as exc:
-            return JSONResponse({"message": str(exc)}, 409)
+        if operation == "plugins":
+            return await run_in_threadpool(update, data)
+        if operation == "settings":
+            require_fields(data, {"id", "revision", "changes"})
+            return await run_in_threadpool(host.save, data["id"], data["revision"], data["changes"])
+        require_fields(data, {"id", "action", "revision"})
+        return await run_in_threadpool(host.demo_action, data["id"], data["action"], data["revision"])
 
-    for game, hub in host.hubs.items():
-        server = GAMES[game]
-        child = server.create_app(hub, port, dist=None if api_only else server.DIST)
+    for game, group in host.groups.items():
+        server = group.native_server
+        if not server:
+            continue
+        dist = None if api_only or not (server.DIST / "index.html").is_file() else server.DIST
+        native[game] = bool(dist)
+        child = server.create_app(group.native_hub, port, dist=dist)
         app.mount("/" + game, NativeMount(child, game))
     if not api_only:
         app.mount("/", StaticFiles(directory=STATIC, html=True), name="overview")

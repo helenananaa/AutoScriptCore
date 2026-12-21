@@ -3,18 +3,49 @@
 import asyncio
 import json
 from datetime import datetime
+from http.client import HTTPConnection, HTTPException
 
-from alas_headless.console.client import Client
-from alas_headless.console.client import connect as connect_alas
-from alas_headless.console.files import ConsoleError, check
-from alas_headless.tui.app import HeadlessTUI
-from alas_headless.tui.dialogs import Confirm
-from apas.tui.app import ConsoleTUI
-from autoscript.client import Client as HomeClient
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.widgets import DataTable, Footer, Label
+
+from autoscript_core import AgentError
+from autoscript_core.agent.model import require as check
+
+from .dialogs import Confirm
+from .panels import Workbench
+from .plugins import Registry
+
+
+class Client:
+    def __init__(self, port: int):
+        check(1024 <= port <= 65535, "WebUI 端口无效")
+        self.port = port
+        self.session = ""
+
+    def request(self, path: str, command=None):
+        connection = HTTPConnection("127.0.0.1", self.port, timeout=25 if command else 4)
+        try:
+            headers = {"X-ALAS-Client": "1"}
+            if command:
+                headers.update({"Content-Type": "application/json", "X-ALAS-Session": self.session})
+            connection.request(
+                "POST" if command else "GET",
+                "/api/" + path,
+                json.dumps(command) if command else None,
+                headers,
+            )
+            response = connection.getresponse()
+            data = json.loads(response.read(4 << 20))
+        except (OSError, HTTPException, ValueError):
+            raise AgentError(f"无法访问本机 WebUI 端口 {self.port}，请检查服务") from None
+        finally:
+            connection.close()
+        check(isinstance(data, dict), "WebUI 响应无效")
+        check(response.status == 200, data.get("message", "服务拒绝请求，请重新连接"))
+        return data
+
 
 PHASES = {
     "busy": "运行中",
@@ -33,24 +64,17 @@ MODES = {"resident": "常驻", "elastic": "弹性", "queued": "轮换", "observe
 def overview(client):
     packet = client.request("overview")
     check(
-        packet.get("version") == 1 and packet.get("session") and packet.get("profiles"),
+        packet.get("version") == 1 and packet.get("session") and isinstance(packet.get("profiles"), list),
         "请连接统一服务端口",
     )
     client.session = packet.pop("session")
     return packet
 
 
-def detail(port, row, control=False):
-    i = row["index"]
-    if row["game"] == "alas":
-        views, demo = connect_alas(port, control, shared=True)
-        check(0 <= i < len(views) and views[i].label in {row["id"], row["name"]}, "ALAS 实例已切换")
-        app = HeadlessTUI(views, demo=demo)
-        app.index = i
-        return app
-    client = HomeClient(port, shared=True).connect()
-    check(0 <= i < len(client.labels) and client.labels[i] == row["name"], "APAS 实例已切换")
-    return ConsoleTUI(client, i)
+def detail(port, row, control=False, directory=None):
+    plugin = Registry(directory).load(row["game"])
+    check(plugin.terminal, "此插件没有独立终端")
+    return plugin.terminal(port, row, control)
 
 
 class Dashboard(App):
@@ -69,6 +93,7 @@ class Dashboard(App):
     BINDINGS = (
         Binding("s", "resume", "演示入队"),
         Binding("x", "pause", "演示暂停"),
+        Binding("n", "native", "专属终端"),
         Binding("r", "refresh_queue", "刷新"),
         Binding("q", "quit", "退出"),
     )
@@ -78,13 +103,14 @@ class Dashboard(App):
         self.client = client
         self.selected = selected
         self.packet = None
+        self.native = False
         self.loading = False
 
     def compose(self) -> ComposeResult:
         yield Label("AutoScript   /   本机总览", id="heading")
         yield Label("连接中…", id="summary", markup=False)
         yield DataTable(id="queue", cursor_type="row", zebra_stripes=True)
-        yield Label("↑ ↓ 选择    Enter 进入游戏控制台    实例内按 Q 返回总览", id="hint")
+        yield Label("↑ ↓ 选择    Enter 打开公共工作台    N 专属终端    Q 返回", id="hint")
         yield Footer()
 
     async def on_mount(self):
@@ -120,9 +146,7 @@ class Dashboard(App):
             self.table.clear()
             for row in packet["profiles"]:
                 wake = (
-                    datetime.fromtimestamp(row["wake_at"]).strftime("%H:%M:%S")
-                    if row["wake_at"]
-                    else "—"
+                    datetime.fromtimestamp(row["wake_at"]).strftime("%H:%M:%S") if row["wake_at"] else "—"
                 )
                 self.table.add_row(
                     Text(row["name"]),
@@ -133,17 +157,27 @@ class Dashboard(App):
                     wake,
                     Text(row.get("task") or row["detail"]),
                 )
-            self.table.move_cursor(row=min(self.selected, self.table.row_count - 1))
+            if self.table.row_count:
+                self.table.move_cursor(row=min(self.selected, self.table.row_count - 1))
             self.refresh_bindings()
-        except ConsoleError as exc:
+        except ValueError as exc:
             self.packet = None
             self.table.clear()
             label.update(Text(str(exc)))
         finally:
             self.loading = False
 
+    def action_native(self):
+        if self.packet and self.table.row_count:
+            row = self.packet["profiles"][self.table.cursor_row]
+            if row["game"] not in self.packet.get("native", {}):
+                self.notify("该游戏使用公共工作台")
+                return
+            self.native = True
+            self.exit((self.table.cursor_row, row, self.client.session))
+
     def on_data_table_row_selected(self, event):
-        if self.packet:
+        if self.packet and self.table.row_count:
             self.exit((event.cursor_row, self.packet["profiles"][event.cursor_row], self.client.session))
 
     def check_action(self, action, parameters):
@@ -168,7 +202,7 @@ class Dashboard(App):
             if accepted and self.client.session == session:
                 try:
                     await asyncio.to_thread(self.client.request, "demo", command)
-                except ConsoleError as exc:
+                except ValueError as exc:
                     self.notify(str(exc), severity="error", markup=False)
                 await self.action_refresh_queue()
 
@@ -182,10 +216,21 @@ def connect(args):
         return 0
     selected = 0
     while True:
-        choice = Dashboard(client, selected).run()
+        dashboard = Dashboard(client, selected)
+        choice = dashboard.run()
         if choice is None:
             return 0
         selected, row, session = choice
         current = overview(client)
         check(session == client.session, "后台已切换，请重新选择实例")
-        detail(args.port, row, args.control and not current["demo"] and not current.get("observe")).run()
+        if dashboard.native:
+            detail(
+                args.port,
+                row,
+                args.control and not current["demo"] and not current.get("observe"),
+                args.plugins_dir,
+            ).run()
+        else:
+            Workbench(
+                client, row, editable=current["demo"] or args.control or current.get("observe", False)
+            ).run()

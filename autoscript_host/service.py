@@ -1,47 +1,66 @@
-"""Bind game-specific views to a single node. No device operations in request handlers."""
-
-from __future__ import annotations
+"""Plugins own native task semantics. The host owns slots, lifecycle and the common UI."""
 
 import secrets
+import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from alas_headless.agent.config import alas_factory, load_node
-from alas_headless.console.agent import AgentEndpoint
-from alas_headless.console.hub import ConsoleHub as AlasHub
-from apas.console import device_views
-from apas.demo import mixed
-from apas.observer import from_file
-from apas.preferences import configure
-from apas.shared import factory_for
-from autoscript.hub import ConsoleHub as ApasHub
-
 from autoscript_core import AgentError, LocalAgent
-from autoscript_core.agent.model import require
+from autoscript_core.agent.model import Policy, require
 from autoscript_core.agent.runtime import background
+from autoscript_core.agent.state import Journal
+
+from .node_config import configured
+from .plugins import Registry
+from .sdk import validate_changes
 
 
-class Host:
-    def __init__(self, node: LocalAgent, homes, *, demo=False, settings=None):
-        self.node = node
-        self.demo = demo
+class Workspace:
+    def __init__(self, registry, plugins):
+        self.registry = registry or Registry()
+        self.plugins = self.registry.active() if plugins is None else plugins
         self.session = secrets.token_urlsafe(32)
-        self.hubs = {}
-        self.links = {}
+        self.groups, self.links, self.consoles, self.hubs = {}, {}, {}, {}
+        self.manage_plugins = False
+
+    def attach(self, game, keys, views=None, settings=None):
+        group = self.plugins[game].bind(self.node, keys, views, self.demo, settings)
+        require(list(group.instances) == keys, "插件实例与队列不匹配")
+        self.groups[game] = group
+        if group.native_hub:
+            self.hubs[game] = group.native_hub
+        for index, (key, console) in enumerate(group.instances.items()):
+            self.links[key] = (index, console.label)
+            self.consoles[key] = console
+
+    def instance(self, key, section):
+        require(key in self.consoles, "实例不存在")
+        console = self.consoles[key]
+        if section == "state":
+            return console.read()
+        require(section == "settings", "视图不存在")
+        if not console.settings:
+            return {"writable": False, "panels": [], "note": "当前实例没有可用配置"}
+        doc = console.settings()
+        return {**doc, "writable": bool(doc["writable"] and console.save)}
+
+    def save(self, key, revision, changes):
+        doc = self.instance(key, "settings")
+        validate_changes(doc, revision, changes)
+        message = self.consoles[key].save(revision, changes)
+        return {"message": message}
+
+
+class Host(Workspace):
+    def __init__(self, node, homes=None, *, demo=False, settings=None, registry=None, plugins=None):
+        super().__init__(registry, plugins)
+        self.node, self.demo = node, demo
         self._revisions = {}
-        ships = [name for name, p in node.profiles.items() if p.game == "alas"]
-        if ships:
-            endpoint = AgentEndpoint(node, demo=demo, names=ships)
-            self.hubs["alas"] = AlasHub.from_agents([endpoint], demo=demo)
-            for index, name in enumerate(ships):
-                label = "碧蓝航线 · 日用" if demo else name
-                self.links[name] = (index, label)
-        if homes:
-            apas = ApasHub(homes, node=node, demo=demo, shared=True)
-            self.hubs["apas"] = configure(apas, settings)
-            for index, view in enumerate(homes):
-                self.links[view.key] = (index, view.label)
+        for game in dict.fromkeys(p.game for p in node.profiles.values()):
+            require(game in self.plugins, "节点需要已禁用的插件")
+            keys = [k for k, p in node.profiles.items() if p.game == game]
+            self.attach(game, keys, homes if game == "apas" else None, settings)
         require(set(self.links) == set(node.profiles), "实例与调度节点不匹配")
 
     def overview(self):
@@ -68,14 +87,7 @@ class Host:
         for row in view["profiles"]:
             if row["phase"] != "busy":
                 continue
-            channel = self.hubs[row["game"]].channels[row["index"]]
-            if row["game"] == "alas":
-                summary = channel.summary()
-                row["task"] = summary["currentTask"] or "原生调度中"
-            elif channel.plan:
-                state = channel.plan.status()
-                current = state["current"]
-                row["task"] = channel.plan.titles.get(current, "") if current else ""
+            row["task"] = self.consoles[row["id"]].current() or row.get("detail", "")
         return view
 
     def demo_action(self, key, action, revision):
@@ -95,28 +107,15 @@ class Host:
             return self.overview()
 
 
-class Observer:
-    """Read existing game instances without reserving a slot or issuing any lifecycle operation."""
-
+class Observer(Workspace):
     demo = False
-
-    def __init__(self, ships, homes):
-        self.hubs = {}
-        self.session = secrets.token_urlsafe(32)
-        if ships:
-            self.hubs["alas"] = AlasHub(ships)
-        if homes:
-            self.hubs["apas"] = configure(ApasHub(homes))
+    node = None
 
     def public(self):
         rows = []
-        for game, hub in self.hubs.items():
-            for index, channel in enumerate(hub.channels):
-                view = channel.instance.snapshot()
-                if game == "alas":
-                    status, detail = view.report.state, view.report.detail
-                else:
-                    status, detail = view.status, view.detail
+        for game, group in self.groups.items():
+            for index, (key, console) in enumerate(group.instances.items()):
+                status, detail = console.observed()
                 phase = {
                     "running": "busy",
                     "starting": "starting",
@@ -127,9 +126,9 @@ class Observer:
                 }.get(status, "blocked")
                 rows.append(
                     {
-                        "id": f"{game}-{index}",
+                        "id": key,
                         "index": index,
-                        "name": channel.instance.label,
+                        "name": console.label,
                         "game": game,
                         "phase": phase,
                         "detail": detail,
@@ -152,55 +151,46 @@ class Observer:
         }
 
 
-def configured(args):
-    authorized = set(args.manage_mumu)
-    factories = {
-        "alas": alas_factory,
-        "apas": factory_for(
-            authorized,
-            manager=args.manager,
-            adb=args.adb,
-            settings_dir=args.settings_dir,
-            null_render=args.null_render,
-            timeout=args.timeout,
-        ),
-    }
-    node = load_node(args.node, repo=args.repo, registry=factories)
-    require(set(args.resume) <= set(node.profiles), "指定恢复的实例不存在")
-    homes = [node.drivers[k].instance for k, p in node.profiles.items() if p.game == "apas"]
-    require(
-        {f"mumu-{n}" for n in authorized} == {v.key for v in homes}, "授权编号与节点内的 MuMu 不匹配"
-    )
-    return node, homes
-
-
 @contextmanager
 def serve_host(args):
-    if args.demo:
-        with TemporaryDirectory(prefix="autoscript-demo-") as tmp:
-            views, node = mixed(Path(tmp), slots=args.slots or 1)
-            host = Host(node, [v for v in views if v.game == "apas"], demo=True)
-            with background(node, demo=True):
-                yield host
-    elif args.observe:
-        with ExitStack() as stack:
-            try:
-                homes = (
-                    [from_file(args.file)] if args.file else device_views(args.serial or [], args.adb)
+    registry = Registry(getattr(args, "plugins_dir", None))
+    plugins = registry.active()
+    with ExitStack() as stack:
+        if args.demo:
+            tmp = stack.enter_context(TemporaryDirectory(prefix="autoscript-demo-"))
+            bindings = []
+            for game, plugin in plugins.items():
+                for profile, driver in plugin.demo(time.time):
+                    require(profile.game == game, "插件注册了其他游戏的实例")
+                    bindings.append((profile, driver))
+            if bindings:
+                policy = Policy(
+                    slots=args.slots or 1, min_session=5, max_session=60, idle_release=30, prewarm=5
                 )
-            except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError, OverflowError):
-                raise AgentError("请核对 APAS 设备或离线快照") from None
-            host = Observer(args.ships, homes)
-            if args.serial:
-                for home in homes:
-                    stack.enter_context(home)
-            yield host
-    else:
-        node, homes = configured(args)
-        host = Host(node, homes, settings=args.settings_dir)
-        with background(node):
+                node = LocalAgent(Journal(Path(tmp), "demo"), policy, bindings)
+                host = Host(node, demo=True, registry=registry, plugins=plugins)
+                stack.enter_context(background(node, demo=True))
+            else:
+                host = Observer(registry, plugins)
+        elif args.observe:
+            host = Observer(registry, plugins)
+            require(
+                not (getattr(args, "ships", None) or getattr(args, "bundle", None)) or "alas" in plugins,
+                "观测运行包需要启用 ALAS",
+            )
+            require(not (args.serial or args.file) or "apas" in plugins, "观测家园需要启用 APAS")
+            for game, plugin in sorted(plugins.items()):
+                views = plugin.observe(args, stack) if plugin.observe else []
+                if views:
+                    host.attach(game, [f"{game}-{i}" for i in range(len(views))], views)
+            require(host.links, "没有可用的观测实例")
+        else:
+            node, _ = configured(args, plugins)
+            host = Host(node, settings=args.settings_dir, registry=registry, plugins=plugins)
+            stack.enter_context(background(node))
             with node.synchronized():
                 for key in args.resume:
                     if node.records[key].phase in {"paused", "sleeping", "failed"}:
                         node.wake(key)
-            yield host
+        host.manage_plugins = getattr(args, "manage_plugins", False)
+        yield host

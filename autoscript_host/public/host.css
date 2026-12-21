@@ -442,3 +442,12 @@ dialog .line {
     font-size: 11px;
   }
 }
+[hidden] { display: none !important; }
+#filters { flex-wrap: wrap; max-width:100%; }
+#filters button { overflow-wrap:anywhere; }
+.manage { color:var(--accent); font-weight:600; }
+@media(max-width:540px) {
+  .bar .manage { font-size:12px; padding:4px; }
+  #connection { font-size:0; }
+}
+@media(max-width:370px) { .bar strong { display:none; } }

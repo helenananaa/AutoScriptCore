@@ -3,23 +3,28 @@
 import argparse
 import json
 import socket
+import sys
 import webbrowser
 from pathlib import Path
 from threading import Timer
 
-from alas_headless.agent.config import preflight
-from alas_headless.console.cli import instances_from_args
-from alas_headless.console.files import ConsoleError
-from alas_headless.console.service import ROOT
-from autoscript.files import ConsoleError as HomeError
-
 from autoscript_core import AgentError
 
+from .node_config import preflight
 from .service import configured, serve_host
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "plugins":
+        from .plugins import main as plugins_main
+
+        return plugins_main(argv[1:])
     parser = argparse.ArgumentParser(description="AutoScript 本机控制台 · 只监听 127.0.0.1")
+    parser.add_argument("--plugins-dir", type=Path)
+    parser.add_argument(
+        "--manage-plugins", action="store_true", help="允许网页切换已安装插件，下次启动生效"
+    )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--demo", action="store_true", help="两种游戏共享模拟节点")
     source.add_argument("--node", type=Path, help="本机受信任的节点配置，默认只做预检")
@@ -38,7 +43,7 @@ def main(argv=None):
     parser.add_argument("--api-only", action="store_true", help="无需构建 Web，仍可连接终端")
     parser.add_argument("--control", action="store_true", help="TUI 允许确认后操作真实 ALAS")
     parser.add_argument("--snapshot", action="store_true", help="TUI 读取一次公开状态")
-    parser.add_argument("--repo", type=Path, default=ROOT)
+    parser.add_argument("--repo", type=Path)
     parser.add_argument(
         "--manage-mumu",
         action="append",
@@ -58,8 +63,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.observe != bool(args.bundle or args.serial or args.file):
         parser.error("--observe 需要 --bundle、--serial 或 --file，不能与托管或演示混用")
-    if args.observe:
-        args.ships = instances_from_args(parser, args) if args.bundle else []
     if not 1024 <= args.port <= 65535:
         parser.error("端口范围为 1024–65535")
     if args.resume and not args.run:
@@ -94,12 +97,8 @@ def main(argv=None):
 
         import uvicorn
 
-        from .server import GAMES, create_app
+        from .server import create_app
 
-        if not args.api_only and any(
-            not (module.DIST / "index.html").is_file() for module in GAMES.values()
-        ):
-            parser.error("请先构建两个 WebUI 或指定 --api-only")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", args.port))
             sock.listen()
@@ -122,8 +121,10 @@ def main(argv=None):
                 if args.open:
                     Timer(0.75, webbrowser.open, args=[url]).start()
                 server.run(sockets=[sock])
-    except (AgentError, ConsoleError, HomeError) as exc:
+    except AgentError as exc:
         parser.error(str(exc))
+    except (ValueError, TypeError, KeyError, RecursionError):
+        parser.error("本机配置或插件注册表无效")
     except OSError:
         parser.error("本机端口或节点文件不可用")
     return 0
