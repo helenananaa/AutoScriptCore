@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="/ap-layout.css" />
     <link rel="stylesheet" href="/host.css" />
     <link rel="stylesheet" href="/console.css" />
+    <link rel="stylesheet" href="/workspace.css" />
     <script type="module" src="/host.js"></script>
   </head>
   <body>
@@ -34,6 +35,7 @@
           <section id="tree"></section>
           <a id="native" hidden>游戏专属页面</a>
         </div>
+        <nav id="system-nav" aria-label="调度管理"></nav>
         <div id="sidebar-handle"></div>
       </aside>
       <div class="desk">
@@ -61,7 +63,7 @@
         </main>
       </div>
     </div>
-    <dialog>
+    <dialog id="confirm" aria-labelledby="question">
       <form method="dialog">
         <h2 id="question"></h2>
         <pre id="review"></pre>

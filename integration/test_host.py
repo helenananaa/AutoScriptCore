@@ -63,12 +63,18 @@ def test_observe_both_without_ownership(tmp_path):
 
 
 @contextmanager
-def demo_server(plugins_dir=None):
+def demo_server(plugins_dir=None, *, sdk_v2=()):
     with (
         TemporaryDirectory() as empty,
         socket.socket() as sock,
         serve_host(
-            SimpleNamespace(demo=True, slots=1, plugins_dir=plugins_dir or Path(empty), manage_plugins=True)
+            SimpleNamespace(
+                demo=True,
+                slots=1,
+                plugins_dir=plugins_dir or Path(empty),
+                manage_plugins=True,
+                sdk_v2=sdk_v2,
+            )
         ) as host,
     ):
         sock.bind(("127.0.0.1", 0))

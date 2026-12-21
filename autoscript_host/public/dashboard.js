@@ -1,14 +1,6 @@
 import { queue, railHandle, monitorTabs } from './ap.js'
-import { icons } from './icons.js'
-import { el, button, box } from './console.js'
-
-export function icon(name) {
-  const wrapper = el('span', null, 'icon')
-  // Only the static Lucide library supplies markup. Plugin data stays in textContent.
-  wrapper.innerHTML = Object.hasOwn(icons, name) ? icons[name] : icons.Activity
-  return wrapper
-}
-
+import { el, button, box, icon } from './ui.js'
+import { metricCard } from './workspace.js'
 export const phases = {
   starting: '启动中',
   busy: '运行中',
@@ -63,10 +55,9 @@ const art = {
   日用截止: ['Clock3', '主机本地时间', 'violet'],
   出击关卡: ['Anchor', '当前运行配置', 'green'],
 }
-function resources(state, row, data) {
+function resources(state, row, data, workspace, stats) {
   const tiles = el('div', null, 'metrics')
   const metrics = state.metrics || []
-  tiles.dataset.count = metrics.length
   const entries = metrics.map(([name, value], index) => {
     const [symbol, hint, color] =
       (Object.hasOwn(art, name) ? art[name] : null) ||
@@ -88,18 +79,19 @@ function resources(state, row, data) {
       'green',
     ],
   )
-  for (const [name, value, symbol, hint, color] of entries) {
-    const card = el('section', null, 'metric')
-    const label = el('div', null, 'line')
-    label.append(el('span', name), icon(symbol))
-    const display = el('strong', value ?? '—')
-    display.title = display.textContent
-    const note = el('small', hint)
-    note.title = hint
-    card.dataset.tone = color
-    card.append(label, display, note)
-    tiles.append(card)
-  }
+  const cards = entries.map(([label, value, icon, hint, tone]) => ({ label, value, icon, hint, tone }))
+  const supplied = workspace?.resources
+  const list = supplied?.length
+    ? stats
+      ? [...supplied, ...cards.slice(-2)]
+      : supplied.length >= 6
+        ? supplied.slice(0, 6)
+        : [...supplied.slice(0, 4), ...cards.slice(-2)]
+    : cards
+  tiles.dataset.count = list.length - 2
+  tiles.classList.toggle('many', list.length > 6)
+  tiles.style.setProperty('--tail', (list.length - 2) % 4 || 4)
+  tiles.append(...list.map((resource, index) => metricCard(resource, index, true)))
   return tiles
 }
 function widget(openTask, go) {
@@ -121,7 +113,7 @@ function widget(openTask, go) {
   scheduler.classList.add('instance-page-rail-wrap')
   railHandle(handle)
   let previous = ''
-  function update(state, row, data, queueButton, schema) {
+  function update(state, row, data, queueButton, schema, workspace) {
     const list = state.tasks || []
     const signature = JSON.stringify(list)
     if (previous !== signature) {
@@ -140,15 +132,16 @@ function widget(openTask, go) {
       const targets = new Map()
       for (const p of schema.panels) {
         targets.set(p.name, p.name)
-        targets.set(p.title, p.name)
+        if (!workspace) targets.set(p.title, p.name)
       }
       queue(tasks, { tasks: list, targets, onSelect: openTask })
     }
-    const b = queueButton(row, true)
+    const b = queueButton(row, true, workspace)
     const last = command.firstChild
     if (row.revision) b.dataset.rev = row.revision
     if (!last || last.outerHTML !== b.outerHTML) {
       command.replaceChildren(b)
+      if (b.dataset.reason) command.append(el('small', b.dataset.reason))
     }
   }
   return { scheduler, update }
@@ -174,11 +167,13 @@ function details(state) {
   }
   return grid
 }
-function monitor(view) {
+function monitor(view, go) {
   const panel = el('section', null, 'monitor')
   const tabs = el('div', null, 'monitor-tabs')
   const top = el('div', null, 'monitor-head')
-  top.append(tabs)
+  const more = button('', () => go('stats'), 'all-resources')
+  more.hidden = true
+  top.append(tabs, more)
   const toolbar = el('div', null, 'toolbar')
   const list = el('div', null, 'lines')
   panel.append(top, toolbar, list)
@@ -295,7 +290,13 @@ function monitor(view) {
     }
     if (!descending && atEnd) list.scrollTop = list.scrollHeight
   }
-  function update(state) {
+  function update(state, workspace) {
+    const n = workspace?.resources.length || 0
+    more.hidden = n < 5
+    if (!more.hidden && more.dataset.count !== String(n)) {
+      more.dataset.count = String(n)
+      more.replaceChildren(el('span', '全部资源 · ' + n), icon('ChevronRight'))
+    }
     live = state
     const hasDetails = !!(state.tiles || state.sections?.length)
     const key = JSON.stringify([hasDetails, state.tiles?.title])
@@ -326,8 +327,8 @@ function monitor(view) {
 export function createDashboard(body, view, openTask, go) {
   const stats = view === 'stats'
   const wrapper = el('div', null, stats ? 'statistics' : 'columns')
-  const rail = widget(openTask, go)
-  const feed = monitor(view)
+  const rail = stats ? null : widget(openTask, go)
+  const feed = stats ? null : monitor(view, go)
   const right = el('div', null, 'right')
   const metrics = el('div')
   if (stats) wrapper.append(metrics)
@@ -338,10 +339,10 @@ export function createDashboard(body, view, openTask, go) {
   body.replaceChildren(wrapper)
   let last = ''
   return {
-    update(state, row, data, queueButton, schema) {
+    update(state, row, data, queueButton, schema, workspace) {
       if (!stats) {
-        rail.update(state, row, data, queueButton, schema)
-        feed.update(state)
+        rail.update(state, row, data, queueButton, schema, workspace)
+        feed.update(workspace ? { ...state, tiles: null, sections: [] } : state, workspace)
       }
       const signature = JSON.stringify([
         row.phase,
@@ -350,16 +351,18 @@ export function createDashboard(body, view, openTask, go) {
         row.task,
         row.wake_at,
         state.metrics,
+        workspace?.resources,
         stats && state,
       ])
       if (signature !== last) {
         last = signature
-        metrics.replaceChildren(resources(state, row, data))
+        metrics.replaceChildren(resources(state, row, data, workspace, stats))
         if (stats) {
           const record = box('运行记录')
           for (const text of state.history || []) record.append(el('div', text, 'entry'))
           if (!state.history?.length) record.append(el('small', '暂无运行记录'))
-          metrics.append(details(state), record)
+          if (!workspace) metrics.append(details(state))
+          metrics.append(record)
         }
       }
     },

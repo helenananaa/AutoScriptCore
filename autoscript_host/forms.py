@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Adapted 2026-12-20 from wess09/AzurPilot @ c8ddc0c6f06b55f054742f5deb782e45a4aec0ea.
 # See NOTICE.md for source paths and changes.
-"""Shared task editor for API v1."""
+"""Shared task editor for both plugin APIs."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -13,7 +13,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Select, Switch
 
-from .dialogs import Confirm
+from .dialogs import Confirm, InfoScreen
 
 
 @dataclass
@@ -36,6 +36,7 @@ class ConfigModal(ModalScreen[list]):
 
     BINDINGS = (
         Binding("escape", "dismiss_modal", "关闭", priority=True),
+        Binding("f6", "preview_draft", "试算", priority=True),
         Binding("ctrl+s", "save_and_exit", "保存", priority=True),
     )
 
@@ -128,9 +129,15 @@ class ConfigModal(ModalScreen[list]):
         self,
         document: Document,
         initial_task: str | None = None,
+        *,
+        submit=None,
+        preview=False,
     ) -> None:
         super().__init__()
         self.document = document
+        self.submit = submit
+        self.preview = preview
+        self.submitting = False
         self.instance = document.name
         self.configurable_tasks = document.panels()
 
@@ -145,6 +152,11 @@ class ConfigModal(ModalScreen[list]):
 
         # 暂存当前正在编辑的表单项信息：{path: metadata}
         self.active_fields: dict[str, dict[str, Any]] = {}
+        self.original = {
+            i["path"]: i["value"] for p in document.rows for g in p["groups"] for i in g["items"]
+        }
+        self.drafts = {}
+        self.control_ids = {path: f"field_{index}" for index, path in enumerate(self.original)}
         self._confirm_discard = False
         self.ready = False
 
@@ -152,7 +164,7 @@ class ConfigModal(ModalScreen[list]):
         with Vertical(id="config-dialog"):
             with Horizontal(id="config-title-box"):
                 yield Label(
-                    f"{self.instance} · {'编辑' if self.document.writable else '只读'}",
+                    f"{self.instance} · {'编辑' if self.document.writable else '仅试算' if self.preview else '只读'}",
                     id="config-title",
                     markup=False,
                 )
@@ -166,6 +178,8 @@ class ConfigModal(ModalScreen[list]):
             yield VerticalScroll(id="form-scroll")
 
             with Horizontal(id="config-action-bar"):
+                if self.preview:
+                    yield Button(Text("试算 (F6)"), id="btn-preview", classes="config-btn")
                 if self.document.writable:
                     yield Button(
                         Text("保存 (Ctrl+S)"), id="btn-save", variant="success", classes="config-btn"
@@ -182,9 +196,9 @@ class ConfigModal(ModalScreen[list]):
         if getattr(event.select, "id", None) != "select-task":
             return
         if event.value and event.value != self.current_task:
-            if not self.ready or self.collect_changes():
+            if not self.ready or self.submitting or any(c["value"] is None for c in self.collect_changes()):
                 event.select.value = self.current_task
-                self.app.notify("请先保存或取消，再切换任务", severity="warning")
+                self.app.notify("请先检查输入，或等待当前操作完成", severity="warning")
                 return
             self.current_task = str(event.value)
             self._confirm_discard = False
@@ -230,16 +244,16 @@ class ConfigModal(ModalScreen[list]):
         await scroll.remove_children()
         await scroll.mount_all(controls)
         if self.document.writable:
-            self.query_one("#btn-save", Button).disabled = not self.active_fields
+            self.query_one("#btn-save", Button).disabled = not (self.active_fields or self.drafts)
         scroll.scroll_home(animate=False)
         self.ready = True
 
     def _build_field(self, item: dict[str, Any]) -> list[Any]:
         path, title, arg = item["path"], item["title"], item.get("arg", "")
-        current = item["value"]
+        current = self.drafts.get(path, item["value"])
         label = f"{title} ({arg})" if arg and title != arg else title
         if (
-            not self.document.writable
+            not (self.document.writable or self.preview)
             or not item["editable"]
             or item["type"] not in {"checkbox", "select", "integer", "text"}
         ):
@@ -271,12 +285,10 @@ class ConfigModal(ModalScreen[list]):
             )
         return [Vertical(*children, classes="field-row")]
 
-    @staticmethod
-    def _ctrl_id(path):
-        return "field_" + path.replace(".", "_")
+    def _ctrl_id(self, path):
+        return self.control_ids[path]
 
     def collect_changes(self):
-        changes = []
         for path, item in self.active_fields.items():
             value = self.query_one("#" + self._ctrl_id(path)).value
             if item["type"] == "integer":
@@ -285,8 +297,41 @@ class ConfigModal(ModalScreen[list]):
                 except ValueError:
                     value = None
             if value != item["value"]:
-                changes.append({"path": path, "value": value})
-        return changes
+                self.drafts[path] = value
+            else:
+                self.drafts.pop(path, None)
+        return [{"path": path, "value": value} for path, value in self.drafts.items()]
+
+    async def _send(self, operation, changes):
+        if self.submitting:
+            return
+        if len(changes) > 32:
+            self.app.notify("一次最多处理 32 项修改", severity="error")
+            return
+        if not self.submit:
+            self.dismiss(changes)
+            return
+        self.submitting = True
+        try:
+            result = await self.submit(operation, changes)
+            if operation == "preview":
+                title, body = result
+                self.app.push_screen(InfoScreen(title + " · 仅试算", body))
+            else:
+                self.dismiss(changes)
+        except ValueError as exc:
+            self.app.notify(str(exc) + " · 草稿已保留", severity="error", markup=False)
+        finally:
+            self.submitting = False
+
+    async def action_preview_draft(self):
+        if not self.preview or not self.ready:
+            return
+        changes = self.collect_changes()
+        if any(c["value"] is None for c in changes):
+            self.app.notify("需要填写整数", severity="error")
+            return
+        await self._send("preview", changes)
 
     def action_save_and_exit(self) -> None:
         if not self.document.writable or not self.ready:
@@ -298,21 +343,27 @@ class ConfigModal(ModalScreen[list]):
         if any(c["value"] is None for c in changes):
             self.app.notify("需要填写整数", severity="error")
             return
-        diff = [f"{c['path']}   {self.active_fields[c['path']]['value']} → {c['value']}" for c in changes]
+        diff = [f"{c['path']}   {self.original[c['path']]} → {c['value']}" for c in changes]
         body = "\n".join(diff) + "\n\n" + self.document.note
-        self.app.push_screen(
-            Confirm(f"保存到 {self.instance}？", body),
-            lambda accepted: self.dismiss(changes) if accepted else None,
-        )
+
+        async def confirmed(accepted):
+            if accepted:
+                await self._send("settings", changes)
+
+        self.app.push_screen(Confirm(f"保存到 {self.instance}？", body), confirmed)
 
     def action_dismiss_modal(self):
+        if self.submitting:
+            return
         if self.ready and self.collect_changes() and not self._confirm_discard:
             self._confirm_discard = True
             self.app.notify("有未保存的修改，再按一次 Esc 放弃", severity="warning")
             return
         self.dismiss([])
 
-    def on_button_pressed(self, event: Button.Pressed):
+    async def on_button_pressed(self, event: Button.Pressed):
+        if event.button.id == "btn-preview":
+            await self.action_preview_draft()
         if event.button.id == "btn-save":
             self.action_save_and_exit()
         elif event.button.id == "btn-cancel":

@@ -12,8 +12,11 @@ import {
   plugins,
   setSession,
 } from './console.js'
-import { createDashboard, icon, phases, modes, progress } from './dashboard.js'
+import { createDashboard, phases, modes, progress } from './dashboard.js'
 
+import { icon } from './ui.js'
+import { pageRenderer, showPreview } from './workspace.js'
+let workspace, pageId, renderPage, navKey
 const body = $('#body')
 const nav = {
   overview: ['运行总览', 'LayoutDashboard'],
@@ -113,6 +116,8 @@ window.onhashchange = () => {
   else load()
 }
 function selectProfile(id) {
+  if (view === 'page' && data.profiles.some((p) => p.id === id && p.game === row.game))
+    return go('page/' + pageId, id)
   go(['settings', 'overview', 'stats', 'logs', 'history'].includes(view) ? view : 'overview', id)
 }
 function visibleProfiles() {
@@ -126,6 +131,7 @@ $('#device').onchange = (e) => {
   const target = candidates.find((p) => p.id === row?.id) || candidates[0]
   if (target?.id !== row?.id && !canLeave()) return
   scope = next
+  rememberScope()
   if (target?.id !== row?.id) {
     history.pushState(null, '', url('overview', target.id))
     load()
@@ -135,6 +141,29 @@ $('#device').onchange = (e) => {
   }
 }
 
+function rememberScope() {
+  try {
+    sessionStorage.setItem('autoscript.device.' + data.node, scope)
+  } catch {}
+}
+for (const target of ['#games', '#profiles-list']) {
+  $(target).onkeydown = (e) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+    if (!data) return
+    const options = [...$(target).querySelectorAll('button')]
+    const i = options.indexOf(e.target)
+    if (i < 0) return
+    e.preventDefault()
+    const next =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? options.length - 1
+          : (i + (e.key === 'ArrowLeft' ? -1 : 1) + options.length) % options.length
+    options[next].focus()
+    options[next].click()
+  }
+}
 function renderScope() {
   $('#mode').textContent = data.demo ? '模拟演示' : data.observe ? '本机观测' : '本机托管'
   const available = visibleProfiles()
@@ -142,6 +171,7 @@ function renderScope() {
   const group = available.filter((p) => p.game === row?.game)
   const key = JSON.stringify([scope, row?.id, available.map((p) => p.id)])
   if (scopeKey !== key) {
+    const focusGame = $('#games').contains(document.activeElement)
     scopeKey = key
     $('#node').replaceChildren(icon('Server'), el('span', '本机 · ' + data.node), icon('ChevronRight'))
     $('#device').replaceChildren(
@@ -165,6 +195,7 @@ function renderScope() {
         return b
       }),
     )
+    if (focusGame) $('#games [aria-pressed=true]')?.focus()
     $('#games [aria-pressed=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }
   instances($('#profiles-list'), {
@@ -180,29 +211,77 @@ function renderScope() {
   if (!$('#native').hidden) $('#native').href = '/' + row.game + '/#/i/' + row.index + '/overview'
 }
 function renderNav() {
-  $('#title').textContent = titles[view]
-  document.title = titles[view] + ' · AutoScript'
-  $('#nav').replaceChildren(
-    ...Object.entries(nav)
-      .filter(([page]) => row || page === 'plugins')
-      .map(([page, [label, name]]) => {
-        const a = el('a', label)
-        a.href = url(page)
-        a.onclick = (e) => {
-          e.preventDefault()
-          go(page)
-        }
-        a.prepend(icon(name))
-        a.toggleAttribute(
-          'aria-current',
-          page === view || (page === 'overview' && ['logs', 'history'].includes(view)),
-        )
-        return a
-      }),
+  const pages = (workspace?.pages || []).map((p) => ['page/' + p.id, [p.title, p.icon]])
+  const current = view === 'page' ? 'page/' + pageId : view
+  const key = JSON.stringify([row?.id, current, pages])
+  if (key === navKey) return
+  navKey = key
+  const title = titles[view] || workspace?.pages.find((p) => p.id === pageId)?.title || '实例详情'
+  $('#title').textContent = title
+  $('#title').title = title
+  document.title = title + ' · AutoScript'
+  function link([page, [label, name]]) {
+    const a = el('a')
+    a.href = url(page)
+    a.title = label
+    a.onclick = (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      e.preventDefault()
+      go(page)
+    }
+    a.append(icon(name), el('span', label))
+    if (page === current || (page === 'overview' && ['logs', 'history'].includes(view)))
+      a.setAttribute('aria-current', 'page')
+    return a
+  }
+  const items = Object.entries(nav)
+  $('#nav').replaceChildren(...(row ? [...items.slice(0, 2), ...pages].map(link) : []))
+  $('#system-nav').replaceChildren(
+    ...items
+      .slice(2)
+      .filter(([id]) => row || id === 'plugins')
+      .map(link),
   )
+}
+function pageView(active) {
+  const content = el('div')
+  const header = el('div', null, 'page-heading')
+  const name = el('h2')
+  const trial = button(
+    '试算当前配置',
+    async () => {
+      if (saving) return
+      trial.disabled = true
+      trial.textContent = '正在试算…'
+      try {
+        const result = await api('preview', { id: row.id, revision: schema.revision, changes: [] })
+        if (generation === active) showPreview(result, row.name, 0)
+      } catch (e) {
+        if (generation === active) info(e.message, true)
+      } finally {
+        trial.disabled = false
+        trial.replaceChildren(icon('Calculator'), el('span', '试算当前配置'))
+      }
+    },
+    'secondary',
+  )
+  trial.prepend(icon('Calculator'))
+  const configure = button('任务配置', () => go('settings'), 'primary')
+  configure.prepend(icon('Settings2'))
+  header.append(name, trial, configure)
+  body.append(header, content)
+  const render = pageRenderer(content)
+  return (page) => {
+    name.textContent = row.name
+    name.title = row.name
+    trial.hidden = !workspace?.preview || !schema?.revision
+    configure.hidden = !schema?.panels.length
+    render(page)
+  }
 }
 function openTask(name) {
   hideMenu()
+  if (saving || !schema?.panels.some((p) => p.name === name)) return
   if (view === 'settings' && showPanel) {
     selectedTask = name
     showPanel(schema.panels.find((p) => p.name === name))
@@ -222,7 +301,7 @@ function renderTree() {
     onNavigate: openTask,
   })
 }
-function queueButton(p, large = false) {
+function queueButton(p, large = false, packet) {
   const resume = p.phase === 'paused'
   const label = resume ? '加入队列' : '暂停托管'
   if (!data.demo) {
@@ -232,6 +311,10 @@ function queueButton(p, large = false) {
       'primary',
     )
     b.prepend(icon(data.observe ? 'Smartphone' : 'ListOrdered'))
+    const action = packet?.actions.find(
+      (a) => a.id === (resume || p.phase === 'failed' ? 'resume' : 'pause'),
+    )
+    if (action) b.dataset.reason = action.enabled ? '当前服务未开放实机队列控制' : action.reason
     return b
   }
   const b = button(
@@ -364,7 +447,8 @@ async function refresh(active, initial = false) {
     session = packet.session
     setSession(session)
     data = packet
-    const [key, page] = route.slice(1).split('/')
+    const [key, page, requested] = route.slice(1).split('/')
+    const v2 = (p) => p && data.plugin_api?.[p.game] === 2
     if (initial) {
       view =
         route === '#plugins' || !data.profiles.length
@@ -377,18 +461,30 @@ async function refresh(active, initial = false) {
         data.profiles.find((p) => p.id === row?.id) ||
         data.profiles[0]
       if (row) {
-        if (scope && data.devices[row.id] !== scope) scope = ''
+        if (!route || !scopeKey) {
+          try {
+            scope = sessionStorage.getItem('autoscript.device.' + data.node) || ''
+          } catch {}
+          if (!route) row = data.profiles.find((p) => data.devices[p.id] === scope) || row
+        }
+        if (scope && data.devices[row.id] !== scope) {
+          scope = ''
+          rememberScope()
+        }
+        if (page === 'page' && requested && v2(row) && key === row.id) {
+          view = 'page'
+          pageId = requested
+        }
         remembered.set(row.game, row.id)
       }
       if (!route || (route !== '#plugins' && key !== row?.id)) {
         route = url(view)
         history.replaceState(null, '', route)
       }
-      renderNav()
     } else row = data.profiles.find((p) => p.id === row?.id)
     renderScope()
     const path = row ? 'instance/' + row.id + '/' : ''
-    const [snapshot, doc, registry] = await Promise.all([
+    const [snapshot, doc, registry, packetV2] = await Promise.all([
       ['overview', 'stats', 'logs', 'history'].includes(view) ? api(path + 'state') : null,
       initial && row
         ? api(path + 'settings').catch((e) => {
@@ -397,16 +493,37 @@ async function refresh(active, initial = false) {
           })
         : null,
       view === 'plugins' ? api('plugins') : null,
+      v2(row) && (initial || !['devices', 'queue'].includes(view))
+        ? api(path + 'workspace').catch((error) => ({
+            error: error.message,
+            pages: [],
+            actions: [],
+            resources: [],
+          }))
+        : null,
     ])
     if (!valid()) return
-    if (broken) info()
+    if (broken || workspace?.error) info()
     broken = false
+    if (initial || packetV2) workspace = packetV2
+    if (workspace?.error) info('工作台暂不可用 · ' + workspace.error, true)
+    renderNav()
     if (initial) {
       schema = doc
       if (!schema?.panels.some((p) => p.name === selectedTask)) selectedTask = schema?.panels[0]?.name
       renderTree()
     }
-    if (view === 'settings') {
+    if (view === 'page') {
+      const page = workspace?.pages.find((p) => p.id === pageId)
+      if (!renderPage) renderPage = pageView(active)
+      renderPage(
+        page || {
+          status: 'unavailable',
+          hint: workspace?.error || '当前实例未提供此页面，请从侧栏选择其他内容。',
+          components: [],
+        },
+      )
+    } else if (view === 'settings') {
       showPanel = editor(
         schema,
         row,
@@ -415,19 +532,18 @@ async function refresh(active, initial = false) {
         (v) => {
           saving = v
         },
+        workspace?.preview,
       )
       if (showPanel) showPanel(schema.panels.find((p) => p.name === selectedTask))
       return
-    }
-    if (view === 'plugins') {
+    } else if (view === 'plugins') {
       $('#context').hidden = false
       plugins(registry, () => generation === active)
       return
-    }
-    if (view === 'queue' || view === 'devices') renderFleet()
+    } else if (view === 'queue' || view === 'devices') renderFleet()
     else {
       if (!dashboard) dashboard = createDashboard(body, view, openTask, go)
-      dashboard.update(snapshot, row, data, queueButton, schema)
+      dashboard.update(snapshot, row, data, queueButton, schema, workspace)
     }
     if (data.closing) info('节点已停止分配槽位。', true)
   } catch (e) {
@@ -455,6 +571,11 @@ async function load(message = '') {
   showPanel = null
   listKey = ''
   dashboard = null
+  renderPage = null
+  workspace = null
+  navKey = null
+  $('#tree').hidden = true
+  $('dialog.preview')?.close()
   unmount(body)
   body.replaceChildren()
   $('#context').hidden = true

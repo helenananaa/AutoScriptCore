@@ -2,7 +2,7 @@
 
 **冻结版本 2.0.0，API 2。** 以 [Python 接口](autoscript_host/sdk_v2.py)、[可执行示例](examples/orchard_v2/plugin.py) 和 [独立契约测试](integration/test_plugin_v2_contract.py) 为准。2.x 只增加有默认值的可选能力。删除字段、改变类型、权限语义或已有 ID 必须另升主版本。本协议属于 `autoscript_host`，不调整 `autoscript_core==0.1.0`、节点文件或执行器接口。
 
-宿主负责节点、设备、游戏、账号切换，队列槽位、配置表单、资源卡、菜单、组件渲染和确认交互。游戏负责原生任务、配置校验、授权、快照、试算和脱敏。宿主按插件数据组织公共界面。客户端不交付 HTML、JS、CSS、iframe、专属路由或 Textual 应用。**此版本交付协议、加载、数据接口和验收工具，公共 Web/TUI 对新增组件的渲染另行集成。**
+宿主负责节点、设备、游戏、账号切换，队列槽位、配置表单、资源卡、菜单、组件渲染和确认交互。游戏负责原生任务、配置校验、授权、快照、试算和脱敏。宿主按插件数据组织公共界面。客户端不交付 HTML、JS、CSS、iframe、专属路由或 Textual 应用。**协议冻结后，公共 Web 和 TUI 已接入新增组件，使用方法见 [工作台说明](README.md)。**
 
 ## 入口与兼容
 
@@ -90,4 +90,4 @@ from autoscript_host.sdk_v2 import Console, GamePlugin, Group, Page, Resource, W
 
 从目标客户端仓库根目录调用本项目的 `tools/test-plugin-v2.ps1`，传 `-Game alas -ClientRoot .` 或 `-Game apas -ClientRoot .`。从本项目运行 `pwsh -File tools/test-plugin-v2.ps1` 即可验收果园示例。脚本读取 AutoScript.python.local 或父目录 .venv，可用 -Python 指定解释器。它检查实际导入文件，调用 Windows Codex 的隔离 pytest 启动器。其他开发环境使用项目 Python 设置导入路径、环境变量 ASC_V2_GAME 后运行 integration/test_plugin_v2_contract.py。
 
-验收使用模拟时钟、独立注册表和单槽节点，仅加载选定插件，检查任务与配置映射、数据类型、页面、权限和试算不改动状态。各客户端另测真实业务数据的离线样本、缺数据、旧版本、越权、拒绝非法写入、实例隔离和 v1 回归。APAS 须有能返回有效计划的离线样本测试。两个游戏入口都交付后由 Core 负责双插件混跑及公共前端验收。
+验收使用模拟时钟、独立注册表和单槽节点，仅加载选定插件，检查任务与配置映射、数据类型、页面、权限和试算不改动状态。各客户端另测真实业务数据的离线样本、缺数据、旧版本、越权、拒绝非法写入、实例隔离和 v1 回归。APAS 须有能返回有效计划的离线样本测试。双游戏联调和界面验证由 Core 负责，见 [验收说明](PLUGINS.zh-CN.md)。

@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,13 +17,15 @@ from tests.test_operator_console import stub_service as stub_service  # noqa: PL
 from tests.test_operator_console import windows
 
 from autoscript_core import AgentError
+from autoscript_host.plugins import Registry
 from autoscript_host.server import create_app
 from autoscript_host.service import Host, configured
 
 
 @windows
 @pytest.mark.parametrize("slots", [1, 2])
-def test_managed_mix(tmp_path, fake_driver, slots, monkeypatch):
+@pytest.mark.parametrize("dual", [False, True] if os.getenv("ASC_UI_V2") == "1" else [False])
+def test_managed_mix(tmp_path, fake_driver, slots, monkeypatch, dual):
     # The APAS emulator double loads its retained cold-scene fixture relative to the checkout.
     monkeypatch.chdir(Path(mumu.__file__).resolve().parents[1])
     monkeypatch.syspath_prepend(str(Path(mumu.__file__).resolve().parents[1] / "tests"))
@@ -33,12 +36,8 @@ def test_managed_mix(tmp_path, fake_driver, slots, monkeypatch):
     vm.pid = 1990000000
     exists = psutil.pid_exists
     monkeypatch.setattr(psutil, "pid_exists", lambda pid: vm.on if pid == vm.pid else exists(pid))
-    monkeypatch.setattr(
-        mumu_backend, "listeners", lambda port: {(vm.pid, "127.0.0.1")} if vm.on else set()
-    )
-    monkeypatch.setattr(
-        mumu_backend, "process_identity", lambda *_: mumu_backend.Process(vm.pid, vm.born)
-    )
+    monkeypatch.setattr(mumu_backend, "listeners", lambda port: {(vm.pid, "127.0.0.1")} if vm.on else set())
+    monkeypatch.setattr(mumu_backend, "process_identity", lambda *_: mumu_backend.Process(vm.pid, vm.born))
 
     def build(args, index):
         assert args.manage and index == 3
@@ -77,6 +76,7 @@ def test_managed_mix(tmp_path, fake_driver, slots, monkeypatch):
     )
     args = SimpleNamespace(
         node=config,
+        sdk_v2=("alas", "apas") if dual else (),
         repo=fake_driver.instance.repo,
         settings_dir=None,
         manage_mumu=[],
@@ -90,7 +90,7 @@ def test_managed_mix(tmp_path, fake_driver, slots, monkeypatch):
         configured(args)
     args.manage_mumu = [3]
     node, homes = configured(args)
-    host = Host(node, homes)
+    host = Host(node, homes, registry=Registry(tmp_path / "plugins", v2=args.sdk_v2))
     slot = node.drivers["mumu-3"]
     with (
         node.open(),
@@ -127,15 +127,32 @@ def test_managed_mix(tmp_path, fake_driver, slots, monkeypatch):
                 ).status_code
                 == 403
             )
-            assert (
-                c.get("/alas/api/state/0", headers={"x-alas-client": "1"}).json()["view"]["queue"][
-                    "used"
-                ]
-                == 1
-            )
-            home = c.get("/apas/api/state/0", headers={"x-console-client": "1"}).json()
-            assert home["view"]["payload"]["runtime"]["goal"] == "foreground"
-            assert home["nodes"][0]["used"] == 1
+            if dual:
+                assert view["native"] == {} and view["plugin_api"] == {"alas": 2, "apas": 2}
+                for key in ("ship", "mumu-3"):
+                    response = c.get(f"/api/instance/{key}/workspace", headers={"x-alas-client": "1"})
+                    assert response.status_code == 200, response.text
+                    assert "private-" not in response.text
+                    workspace = response.json()
+                    assert workspace["api"] == 2
+                    if key == "ship":
+                        assert {action["id"] for action in workspace["actions"]} == {"pause", "resume"}
+                    else:
+                        assert not workspace["actions"]
+                        assert (
+                            next(p for p in workspace["pages"] if p["id"] == "home")["status"]
+                            == "unavailable"
+                        )
+            else:
+                assert (
+                    c.get("/alas/api/state/0", headers={"x-alas-client": "1"}).json()["view"]["queue"][
+                        "used"
+                    ]
+                    == 1
+                )
+                home = c.get("/apas/api/state/0", headers={"x-console-client": "1"}).json()
+                assert home["view"]["payload"]["runtime"]["goal"] == "foreground"
+                assert home["nodes"][0]["used"] == 1
             node.shutdown()
             slot.driver.worker.join(4)
             node.tick()
