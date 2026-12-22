@@ -7,7 +7,10 @@ import time
 from uuid import uuid4
 
 from autoscript_core.agent.model import AgentError, identifier, require
+from autoscript_core.agent.state import fingerprint
+from autoscript_host.plugins import Registry
 from autoscript_host.sdk import validate_changes
+from autoscript_host.sdk_v3 import check_request
 
 from .storage import Store, encode
 from .transport import PROTOCOL, digest
@@ -17,6 +20,10 @@ TIMEOUT = 6
 
 def online(peer):
     return not peer["revoked"] and 0 <= time.time() - peer.get("seen", 0) < TIMEOUT
+
+
+def app_binding(peer, item, owner):
+    return fingerprint([peer["boot"], item["claim"], owner["epoch"], item["row"]["app"]["revision"]])
 
 
 def locate(doc, identifier):
@@ -61,6 +68,7 @@ def _targets(doc, origin, item):
                     and item["claim"] == other["claim"]
                     and item["game"] == other["game"]
                     and item["api"] == other["api"]
+                    and item["row"].get("app") == other["row"].get("app")
                     and item["plugin_version"] == other["plugin_version"]
                     and item["simulation"] == other["simulation"]
                     and other["phase"] == "paused"
@@ -103,6 +111,7 @@ class Master:
 
     def __init__(self, folder):
         self.store = Store(folder)
+        self.registry = Registry(self.store.root / "plugins")
         self.session = secrets.token_urlsafe(32)
         self.controls = self
         with self.store.transaction() as (s, _):
@@ -136,7 +145,7 @@ class Master:
                 require(
                     identifier(key)
                     and identifier(item["game"])
-                    and item["api"] == 2
+                    and item["api"] in (2, 3)
                     and isinstance(item.get("plugin_version"), str)
                     and item["phase"] == item["row"]["phase"]
                     and item["game"] == item["row"]["game"]
@@ -160,6 +169,18 @@ class Master:
                     and claim not in claims,
                     "实例或接口无效",
                 )
+                app = item["row"].get("app")
+                if item["api"] == 3:
+                    require(
+                        type(app) is dict
+                        and set(app) == {"mode", "methods", "revision"}
+                        and app["mode"] in ("components", "custom")
+                        and type(app["methods"]) is list
+                        and re.fullmatch("[0-9a-f]{64}", app["revision"]),
+                        "节点应用声明无效",
+                    )
+                else:
+                    require(app is None, "v2 实例不能声明应用")
                 claims.add(claim)
                 identity = name + "." + key
                 owner = s["owners"].setdefault(
@@ -263,6 +284,7 @@ class Master:
     def public(self):
         s = self.store.read()
         rows, nodes, games, devices = [], [], {}, {}
+        versions = {}
         for name, peer in s["peers"].items():
             live = online(peer)
             info = dict(
@@ -277,12 +299,15 @@ class Master:
                 used=0,
                 maintenance=peer.get("maintenance", False),
                 games=[],
+                plugin_api={},
             )
             nodes.append(info)
             for key, item in peer["items"].items():
                 full = name + "." + key
                 game = item["game"]
                 games[game] = item["game_name"]
+                versions[game] = max(item["api"], versions.get(game, 0))
+                info["plugin_api"][game] = item["api"]
                 if game not in info["games"]:
                     info["games"].append(game)
                 devices[full] = item["device"]
@@ -323,6 +348,8 @@ class Master:
                     fault=item["fault"],
                     queue_control=state == "已分配" and not peer["revoked"] and item["controllable"],
                 )
+                if item["api"] == 3:
+                    row["app"] = dict(row["app"], binding=app_binding(peer, item, owner))
                 rows.append(row)
         return dict(
             version=1,
@@ -335,7 +362,7 @@ class Master:
             closing=False,
             games=games,
             devices=devices,
-            plugin_api={g: 2 for g in games},
+            plugin_api=versions,
             native={},
             demo=False,
             policy=None,
@@ -388,6 +415,19 @@ class Master:
             require(node in s["peers"], "节点不存在")
             return dict(events=Store.events(db, node, after), cursor=s["peers"][node]["cursor"])
 
+    def application(self, key):
+        peer, item, _ = locate(self.store.read(), key)
+        game = item["game"]
+        require(item["api"] == 3 and not peer["revoked"], "该节点没有可用应用")
+        require(game not in self.registry.state["disabled"], "请在主控启用应用")
+        package = self.registry.package(game)
+        require(package.describe() == item["row"]["app"], "主控与节点的应用包不一致")
+        return package
+
+    def compute(self, key, revision, request):
+        self.application(key)
+        return self._request(key, "compute", revision, request)
+
     def _request(self, key, op, revision, changes=None):
         cid = uuid4().hex
         with self.store.transaction() as (s, _):
@@ -402,7 +442,12 @@ class Master:
             )
             live = online(peer)
             require((live and not peer["maintenance"]) or op == "pause", "节点失联，仅允许提交暂停意图")
-            if op in ("resume", "pause"):
+            if op == "compute":
+                require(item["api"] == 3 and revision == app_binding(peer, item, owner), "应用会话已过期")
+                app = item["row"]["app"]
+                revision = app["revision"]
+                check_request(app, revision, changes)
+            elif op in ("resume", "pause"):
                 access = item["access"]
                 require(
                     access and access["action"] == op and access["revision"] == revision,
@@ -433,7 +478,7 @@ class Master:
                 payload=dict(revision=revision, changes=changes),
                 epoch=owner["epoch"],
                 boot=peer["boot"],
-                until=0 if op == "pause" else stamp + 60,
+                until=0 if op == "pause" else stamp + (6 if op == "compute" else 60),
                 status="pending",
             )
         if not live:

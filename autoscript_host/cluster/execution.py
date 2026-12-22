@@ -130,7 +130,7 @@ def build(folder, conf):
     games = conf["games"]
     registry = Registry(folder / "plugins", v2=[g for g in games if g in ("alas", "apas")])
     plugins = {g: orchard(conf["account"]) if g == "orchard" else registry.load(g) for g in games}
-    require(all(p.version_api == 2 for p in plugins.values()), "节点仅支持 SDK v2")
+    require(all(p.version_api in (2, 3) for p in plugins.values()), "节点仅支持 SDK v2 或 v3")
     config = conf.get("config")
     if config:
         args = SimpleNamespace(
@@ -153,7 +153,11 @@ def build(folder, conf):
         host = Host(node, homes, registry=registry, plugins=plugins, settings=args.settings_dir)
         host.controls = ManagedControls(host, args.manage_mumu)
     else:
-        bindings = [pair for plugin in plugins.values() for pair in plugin.demo(time.time)]
+        bindings = []
+        for game, plugin in plugins.items():
+            for profile, driver in plugin.demo(time.time):
+                require(profile.game == game, "插件注册了其他游戏的实例")
+                bindings.append((profile, driver))
         policy = Policy(slots=conf["slots"], idle_release=4, prewarm=1, min_session=1, max_session=18)
         node = LocalAgent(Journal(folder / "queue", conf["name"]), policy, bindings)
         host = Host(node, demo=True, registry=registry, plugins=plugins, settings=folder)

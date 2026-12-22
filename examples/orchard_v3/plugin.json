@@ -1,0 +1,9 @@
+{
+  "api": 3,
+  "id": "orchard3",
+  "name": "果园规划",
+  "version": "1.0.0",
+  "frontend": { "mode": "custom", "entry": "index.html" },
+  "backend": { "entry": "engine.py", "methods": ["harvest.plan"], "timeout": 30 },
+  "files": ["plugin.py", "index.html", "engine.py"]
+}

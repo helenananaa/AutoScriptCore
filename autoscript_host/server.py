@@ -5,7 +5,7 @@ from pathlib import Path
 from threading import Lock
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
@@ -15,6 +15,30 @@ from autoscript_core import AgentError
 from .plugins import Registry, unique
 
 STATIC = Path(__file__).parent / "public"
+
+
+def application_html(package):
+    ui = package.meta["frontend"]
+    entry = package.verify()[ui["entry"]].decode("utf-8-sig")
+    bridge = (STATIC / "bridge.js").read_text(encoding="utf-8")
+    style = ""
+    if ui["mode"] == "components":
+        style = "".join(
+            (STATIC / f).read_text(encoding="utf-8") for f in ("ap-palette.css", "components.css")
+        )
+    # A self-contained document with an opaque origin. Never serve plugin assets as host scripts.
+    return HTMLResponse(
+        '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        + f"<style>{style}</style><script>{bridge}</script>"
+        + entry,
+        headers={
+            "Content-Security-Policy": (
+                "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; "
+                "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src blob:; "
+                "frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+            )
+        },
+    )
 
 
 class LocalOnly:
@@ -42,11 +66,17 @@ class LocalOnly:
 
         async def secured(message):
             if message["type"] == "http.response.start":
-                message.setdefault("headers", []).extend(
+                headers_out = message.setdefault("headers", [])
+                custom = scope.get("app_frame") and message["status"] == 200
+                headers_out.extend(
                     [
                         (b"x-content-type-options", b"nosniff"),
                         (b"referrer-policy", b"no-referrer"),
                         (b"cache-control", b"no-store"),
+                    ]
+                )
+                if not custom:
+                    headers_out.append(
                         (
                             b"content-security-policy",
                             (
@@ -54,9 +84,8 @@ class LocalOnly:
                                 f"connect-src 'self' ws://{self.host}; frame-ancestors 'none'; "
                                 "base-uri 'none'; object-src 'none'; form-action 'none'"
                             ).encode("ascii"),
-                        ),
-                    ]
-                )
+                        )
+                    )
             await send(message)
 
         return await self.app(scope, receive, secured)
@@ -123,6 +152,17 @@ def create_app(host, port, *, api_only=False):
     def instance(key: str, section: str):
         return host.instance(key, section)
 
+    if not api_only:
+
+        @app.get("/_apps/{key}/{revision}")
+        def app_frame(key: str, revision: str, request: Request):
+            package = host.application(key)
+            if revision != package.digest:
+                raise AgentError("应用版本不一致")
+            response = application_html(package)
+            request.scope["app_frame"] = True
+            return response
+
     if cluster:
 
         @app.get("/api/events/{node}")
@@ -132,13 +172,22 @@ def create_app(host, port, *, api_only=False):
     @app.get("/api/plugins")
     def plugins():
         if cluster:
-            games = host.public()["games"]
+            view = host.public()
+            games = view["games"]
             return dict(
                 cluster=True,
                 manage=False,
                 loaded=list(games),
                 plugins=[
-                    dict(id=k, name=v, version="SDK 2", api=2, bundled=False, available=True, enabled=True)
+                    dict(
+                        id=k,
+                        name=v,
+                        version=f"SDK {view['plugin_api'][k]}",
+                        api=view["plugin_api"][k],
+                        bundled=False,
+                        available=True,
+                        enabled=True,
+                    )
                     for k, v in games.items()
                 ],
             )
@@ -166,7 +215,7 @@ def create_app(host, port, *, api_only=False):
     @app.post("/api/{operation}")
     async def command(operation: str, request: Request):
         if (operation != "move" or not cluster) and (
-            operation not in {"demo", "settings", "plugins", "preview", "control"}
+            operation not in {"demo", "settings", "plugins", "preview", "control", "compute"}
             or (operation == "control" and host.controls is None)
         ):
             return JSONResponse({"message": "未知操作"}, 404)
@@ -182,7 +231,9 @@ def create_app(host, port, *, api_only=False):
             return JSONResponse({"message": "请使用 JSON"}, 415)
         raw = bytearray()
         async for chunk in request.stream():
-            if len(raw) + len(chunk) > (16384 if operation in ("settings", "preview") else 2048):
+            if len(raw) + len(chunk) > {"compute": 66560, "settings": 16384, "preview": 16384}.get(
+                operation, 2048
+            ):
                 return JSONResponse({"message": "请求过大"}, 413)
             raw.extend(chunk)
         try:
@@ -200,6 +251,12 @@ def create_app(host, port, *, api_only=False):
             )
         if operation == "plugins":
             return await run_in_threadpool(update, data)
+        if operation == "compute":
+            if set(data) != {"id", "revision", "request"} or not all(
+                type(data[k]) is str for k in ("id", "revision")
+            ):
+                raise AgentError("应用请求无效")
+            return await run_in_threadpool(host.compute, data["id"], data["revision"], data["request"])
         if operation in ("settings", "preview"):
             require_fields(data, {"id", "revision", "changes"})
             handler = host.preview if operation == "preview" else host.save

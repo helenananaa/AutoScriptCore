@@ -263,5 +263,5 @@ def connect(args):
                 client,
                 row,
                 editable=current["demo"] or args.control or current.get("observe", False),
-                sdk_v2=current.get("plugin_api", {}).get(row["game"]) == 2,
+                sdk_v2=current.get("plugin_api", {}).get(row["game"]) in (2, 3),
             ).run()

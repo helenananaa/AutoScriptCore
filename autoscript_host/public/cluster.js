@@ -95,7 +95,7 @@ export function fleet(data, activate) {
     }
     const links = el('div', null, 'line')
     links.append(
-      el('small', node.games.map((g) => data.games[g] + ' · v' + data.plugin_api[g]).join('　')),
+      el('small', node.games.map((g) => data.games[g] + ' · v' + (node.plugin_api || data.plugin_api)[g]).join('　')),
       button('事件记录', () => history(node), 'secondary'),
     )
     card.append(facts, links)

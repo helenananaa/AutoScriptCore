@@ -4,7 +4,7 @@ import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from uuid import uuid4
 
 from autoscript_core import AgentError
@@ -58,6 +58,7 @@ class Agent:
         with (
             self.node.open(recovery_only=True),
             ThreadPoolExecutor(max_workers=1, thread_name_prefix="readonly-preview") as self.executor,
+            closing(self.host.workers),
         ):
             with self.store.transaction() as (s, db):
                 binding = fingerprint(
@@ -106,6 +107,8 @@ class Agent:
             maintenance = (self.root / "PAUSE").exists()
             for key, plan in s["plans"].items():
                 r = self.node.records[key]
+                if key in self.host.apps and (maintenance or not plan["granted"]):
+                    self.host.workers.discard(key)
                 if r.phase == "failed" and not r.token and (plan["release"] or key in s["pauses"].values()):
                     self.node.pause(key)
                 if maintenance:
@@ -221,7 +224,9 @@ class Agent:
                 return
             require(not (self.root / "PAUSE").exists(), "节点已在本机暂停")
             revision = payload["revision"]
-            if op == "resume":
+            if op == "compute":
+                result = self.host.compute(key, revision, payload["changes"])
+            elif op == "resume":
                 require(not self.store.read()["pauses"], "节点正在处理暂停")
                 if self.host.demo:
                     self.host.demo_action(key, "resume", revision)
@@ -279,7 +284,7 @@ class Agent:
         row.pop("revision", None)
         return dict(
             game=game,
-            api=2,
+            api=self.host.plugins[game].version_api,
             plugin_version=self.versions.get(game, "1.0.0"),
             game_name=self.labels.get(game, "演示果园"),
             claim=self.claims[key],

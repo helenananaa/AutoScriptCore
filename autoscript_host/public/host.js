@@ -18,6 +18,8 @@ import { icon } from './ui.js'
 import { devicePicker } from './device-picker.js'
 import { pageRenderer, showPreview } from './workspace.js'
 import { clusterScope, fleet } from './cluster.js'
+import { mountApplication } from './application.js'
+let application
 let workspace, pageId, renderPage, navKey
 const body = $('#body')
 const nav = {
@@ -30,6 +32,7 @@ const nav = {
 const titles = {
   ...Object.fromEntries(Object.entries(nav).map(([k, [v]]) => [k, v])),
   settings: '任务配置',
+  app: '游戏应用',
   logs: '运行日志',
   history: '运行记录',
 }
@@ -68,9 +71,11 @@ function hideMenu() {
   document.body.classList.remove('menu-open')
 }
 layout($('#sidebar-handle'))
-glyphButton('#menu', 'PanelLeft', () =>
-  narrow.matches ? document.body.classList.toggle('menu-open') : toggleSidebar(),
-)
+glyphButton('#menu', 'PanelLeft', () => {
+  if (narrow.matches) document.body.classList.toggle('menu-open')
+  else if (document.body.classList.contains('app-full')) document.body.classList.toggle('app-menu')
+  else toggleSidebar()
+})
 glyphButton('#position', 'PanelsTopLeft', flipRail)
 $('#veil').onclick = hideMenu
 narrow.onchange = hideMenu
@@ -96,6 +101,7 @@ document.addEventListener('keydown', (e) => {
 })
 
 function url(page, id = row?.id) {
+  if (id !== row?.id && page === 'overview' && data.profiles.find((p) => p.id === id)?.app) page = 'app'
   if (!id && data?.cluster && page === 'devices') return '#nodes/devices'
   return page === 'plugins' ? '#plugins' : '#' + id + '/' + page
 }
@@ -123,6 +129,7 @@ window.onhashchange = () => {
   else load()
 }
 function selectProfile(id) {
+  if (id !== row?.id && data.profiles.find((p) => p.id === id)?.app) return go('app', id)
   if (view === 'page' && data.profiles.some((p) => p.id === id && p.game === row.game))
     return go('page/' + pageId, id)
   go(['settings', 'overview', 'stats', 'logs', 'history'].includes(view) ? view : 'overview', id)
@@ -221,11 +228,12 @@ function renderScope() {
 }
 function renderNav() {
   const pages = (workspace?.pages || []).map((p) => ['page/' + p.id, [p.title, p.icon]])
+  if (row?.app) pages.unshift(['app', [data.games[row.game] + ' 工作台', 'Gamepad2']])
   const current = view === 'page' ? 'page/' + pageId : view
   const key = JSON.stringify([row?.id, current, pages])
   if (key === navKey) return
   navKey = key
-  const title = titles[view] || workspace?.pages.find((p) => p.id === pageId)?.title || '实例详情'
+  const title = view === 'app' ? data.games[row.game] : titles[view] || workspace?.pages.find((p) => p.id === pageId)?.title || '实例详情'
   $('#title').textContent = title
   $('#title').title = title
   document.title = title + ' · AutoScript'
@@ -380,7 +388,7 @@ function renderFleet() {
   if (listKey === key) return
   listKey = key
   if (data.cluster && devices) {
-    body.replaceChildren(fleet(data, (id) => go('overview', id)))
+    body.replaceChildren(fleet(data, (id) => go(data.profiles.find((p) => p.id === id)?.app ? 'app' : 'overview', id)))
     return
   }
   const card = box(devices ? '节点 · ' + data.node : '账号队列', 'fleet')
@@ -484,7 +492,7 @@ async function refresh(active, initial = false) {
     setSession(session)
     data = packet
     const [key, page, requested] = route.slice(1).split('/')
-    const v2 = (p) => p && data.plugin_api?.[p.game] === 2
+    const v2 = (p) => p && [2, 3].includes(data.plugin_api?.[p.game])
     if (initial) {
       view =
         data.cluster && !data.profiles.length
@@ -509,6 +517,8 @@ async function refresh(active, initial = false) {
           scope = ''
           rememberScope()
         }
+        if (!route && row.app) view = 'app'
+        if (view === 'app' && !row.app) view = 'overview'
         if (page === 'page' && requested && v2(row) && key === row.id) {
           view = 'page'
           pageId = requested
@@ -540,7 +550,7 @@ async function refresh(active, initial = false) {
     }
     const path = row ? 'instance/' + row.id + '/' : ''
     const [snapshot, doc, registry, packetV2] = await Promise.all([
-      ['overview', 'stats', 'logs', 'history'].includes(view) ? api(path + 'state') : null,
+      ['overview', 'stats', 'logs', 'history', 'app'].includes(view) ? api(path + 'state') : null,
       initial && row
         ? api(path + 'settings').catch((e) => {
             if (view === 'settings') throw e
@@ -568,7 +578,12 @@ async function refresh(active, initial = false) {
       if (!schema?.panels.some((p) => p.name === selectedTask)) selectedTask = schema?.panels[0]?.name
       renderTree()
     }
-    if (view === 'page') {
+    if (view === 'app') {
+      if (!row.app || (application && application.binding !== (row.app.binding || row.app.revision)))
+        return load()
+      if (!application) application = mountApplication(body, row, go)
+      application.update(row, data, snapshot)
+    } else if (view === 'page') {
       const page = workspace?.pages.find((p) => p.id === pageId)
       if (!renderPage) renderPage = pageView(active)
       renderPage(
@@ -615,6 +630,8 @@ async function refresh(active, initial = false) {
 }
 
 async function load(message = '') {
+  application?.dispose()
+  application = null
   const active = ++generation
   clearTimeout(timer)
   route = location.hash

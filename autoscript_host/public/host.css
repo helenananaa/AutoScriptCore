@@ -568,6 +568,19 @@ option {
 #body {
   height: 100%;
 }
+.app-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.app-full #workspace {
+  padding: 0;
+}
+@media (min-width: 901px) {
+  body.app-full:not(.app-menu) .sidebar { display: none; }
+  body.app-full.app-menu .sidebar { display: flex; }
+}
 #context {
   margin-bottom: 1rem;
 }

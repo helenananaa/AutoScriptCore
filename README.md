@@ -1,8 +1,8 @@
 # AutoScriptCore
 
-AutoScriptCore 是一个多游戏、多账号调度框架。你可以在同一个工作台里管理节点、设备、游戏和账号，查看各节点的队列与日志。游戏通过 SDK v2 提供任务、配置和执行逻辑，共用框架的 WebUI 与 TUI。
+AutoScriptCore 是一个多游戏、多账号调度框架。你可以在同一个工作台里管理节点、设备、游戏和账号，查看各节点的队列与日志。游戏可以直接复用公共界面，也可以交付自己的前端和计算服务。
 
-[快速体验](#快速体验) · [双节点演示](#双节点演示) · [生态项目](#生态项目) · [插件开发](SDK_V2.zh-CN.md) · [架构设计](docs/architecture.zh-CN.md) · [GPL-3.0-only](LICENSE)
+[快速体验](#快速体验) · [双节点演示](#双节点演示) · [生态项目](#生态项目) · [应用开发](SDK_V3.zh-CN.md) · [架构设计](docs/architecture.zh-CN.md) · [GPL-3.0-only](LICENSE)
 
 **主控断线后，执行节点仍可继续已授权的计划。** 集群模式下，Master 分配账号和容量，Node 在本地运行队列并持有设备锁。重连后，节点补传保留的事件。失联期间账号仍归原节点，其他节点不会自动接管。
 
@@ -64,12 +64,32 @@ uv pip install --python $python -r requirements-host.txt .
 .\AutoScript-Cluster.cmd --stop         # 查看结果后，停止整个演示
 ```
 
+## 自定义游戏应用
+
+| 方式 | 游戏开发者提供 | Core 提供 |
+| --- | --- | --- |
+| [SDK v2 声明式页面](SDK_V2.zh-CN.md) | 配置、资源、任务和结构化页面 | 整套 WebUI 与 TUI |
+| [SDK v3 组件模式](SDK_V3.zh-CN.md) | 自定义 HTML 应用和交互逻辑 | 公共侧栏、主题和可选基础组件 |
+| [SDK v3 自定义模式](SDK_V3.zh-CN.md) | 整个游戏工作区，包括内部导航、布局和样式 | 全局切换栏、应用通信和队列管理 |
+
+v3 应用可附带独立的 Node 计算进程。试试[果园规划示例](examples/orchard_v3)，在地块图里排除几块地，调整工时，计算可采摘的最大重量。这个计算不会启动游戏或占用游戏槽位。
+
+在上面的 Windows 虚拟环境准备好后，停止单机演示，首次运行以下命令。再次启动只需执行最后一行。
+
+```powershell
+& .\.venv\Scripts\python.exe -m autoscript_host plugins --plugins-dir .venv/apps install examples/orchard_v3
+& .\.venv\Scripts\python.exe -m autoscript_host plugins --plugins-dir .venv/apps enable orchard3
+& .\.venv\Scripts\python.exe -m autoscript_host --plugins-dir .venv/apps --demo --open
+```
+
+如果同时装了其他插件，切换到“果园规划”即可。已有的 ALAS 和 APAS 可以用 [v2 适配器复用入口](SDK_V3.zh-CN.md#复用现有适配器)逐步接入，两个游戏的专属前端由各自仓库提供。
+
 ## 接入游戏
 
 - **安装与版本**　按[插件指南](PLUGINS.zh-CN.md)准备相邻的客户端仓库和共享环境。上面的果园示例使用独立环境。游戏端还需要各自的依赖与已核验的核心库。
 - **选择实例**　顶部按设备、游戏和账号切换。侧栏显示当前插件的页面和任务配置。总览展示资源、任务与日志，统计页可查看完整资源列表。
 - **运行与授权**　两款 v2 插件均已安装时，双击 [AutoScript-v2.cmd](AutoScript-v2.cmd) 启动模拟服务。只安装 APAS 时可运行 `.\AutoScript.cmd --demo --sdk-v2 apas --open`。实机运行前请阅读[本机操作与恢复手册](LOCAL_HOST.zh-CN.md)，先预检，再按需授权。请勿直接公开本机端口。
-- **编写插件**　从[果园 v2 示例](examples/orchard_v2/plugin.py)和 [SDK v2 协议](SDK_V2.zh-CN.md)开始。插件返回配置、资源和结构化页面，公共界面负责渲染。插件在宿主进程中运行，仅安装可信代码。
+- **编写插件**　从[果园 v2 示例](examples/orchard_v2/plugin.py)或 [v3 应用协议](SDK_V3.zh-CN.md)开始。调度适配器在宿主或执行节点内运行。v3 前端在沙箱中加载，计算进程使用当前系统账号的权限。仅安装可信代码。
 
 ## 调度架构
 

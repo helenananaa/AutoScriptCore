@@ -20,7 +20,7 @@ class ManagedControls:
         authorized = {f"mumu-{index}" for index in mumu}
         for key, console in host.consoles.items():
             game = self.node.profiles[key].game
-            if host.plugins[game].version_api != sdk_v2.API or not isinstance(console, sdk_v2.Console):
+            if host.plugins[game].version_api < sdk_v2.API or not isinstance(console, sdk_v2.Console):
                 continue
             if game == "apas":
                 if key not in authorized:

@@ -1,0 +1,121 @@
+<title>采摘计划</title>
+<style>
+  :root { --bg:#f6f6f1; --paper:white; --ink:#20352d; --soft:#67756d; --line:#dee4dc; --leaf:#237456; --wash:#e8f5ec }
+  :root[data-theme="modern-dark"] { color-scheme:dark; --bg:#16221e; --paper:#202f2a; --ink:#edf6ef; --soft:#a5b9ae; --line:#34483e; --leaf:#8ed6af; --wash:#223e32 }
+  * { box-sizing:border-box }
+  body { margin:0; color:var(--ink); background:var(--bg); font:15px/1.5 system-ui,sans-serif }
+  main { max-width:1260px; margin:auto; padding:clamp(16px,4vw,56px) }
+  header, .row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
+  header { margin-bottom:26px }
+  h1,h2,p { margin:0 }
+  h1 { font-size:clamp(24px,3vw,34px); letter-spacing:.03em }
+  h2 { font-size:18px }
+  small,p { color:var(--soft); font-size:14px }
+  section { display:grid; grid-template-columns:1fr minmax(242px,28%); gap:24px; align-items:start }
+  #plots { display:grid; grid-template-columns:repeat(4,1fr); gap:12px }
+  aside,button { background:var(--paper); border:1px solid var(--line); border-radius:16px; color:inherit }
+  button { font:inherit; text-align:left; cursor:pointer; padding:15px; transition:background .14s }
+  button:hover,button:focus-visible { border-color:var(--leaf) }
+  button[aria-pressed=true] { opacity:.52; text-decoration:line-through }
+  button.picked { border-color:var(--leaf); background:var(--wash) }
+  button b { display:block; margin:7px 0 3px; font-size:16px }
+  button span { font-size:13px; color:var(--soft) }
+  svg { height:52px; display:block; margin:2px auto 6px }
+  aside { padding:22px }
+  input { margin:18px 0 8px; width:100%; accent-color:var(--leaf) }
+  #run { width:100%; background:#21674d; text-align:center; color:#fff; padding:11px; border-radius:10px; margin-top:22px }
+  #run:disabled { opacity:.6; cursor:default }
+  output { color:var(--leaf); font-size:18px; font-weight:bold }
+  #result { padding-top:18px; border-top:1px solid var(--line); margin-top:22px }
+  strong { font-size:34px; display:block; font-variant-numeric:tabular-nums }
+  #reset { padding:6px 14px; font-size:14px; border-radius:10px }
+  @media(max-width:930px) { #plots {grid-template-columns:repeat(3,1fr)} }
+  @media(max-width:720px) { section {grid-template-columns:1fr} aside {grid-row:1} #plots {grid-template-columns:repeat(2,1fr)} button {padding:10px} }
+</style>
+<main>
+  <header>
+    <div><h1>采摘计划</h1><p>点选要排除的地块，按可用工时计算最大采摘量。</p></div>
+    <button id="reset">重置地块</button>
+  </header>
+  <section>
+    <div id="plots"></div>
+    <aside>
+      <div class="row"><h2><label for="hours">可用工时</label></h2><output id="budget">12 小时</output></div>
+      <input type="range" id="hours" min="1" max="48" value="12">
+      <p id="count"></p>
+      <button id="run" disabled>计算方案</button>
+      <div id="result" role="status"><small>预计采摘量</small><strong id="total">—</strong><p id="summary">仅试算，不会启动游戏。</p></div>
+    </aside>
+  </section>
+</main>
+<script>
+  const $ = id => document.getElementById(id)
+  const excluded = new Set()
+  let plots, job, running = false
+  const tones = ['#93bb5c','#e59185','#dbb84f','#f1a45c','#e99737','#6d9e58']
+  function draw() {
+    $('plots').replaceChildren(...plots.map((plot, i) => {
+      const button = document.createElement('button')
+      button.setAttribute('aria-pressed', excluded.has(i))
+      button.disabled = running
+      button.innerHTML = '<svg viewBox="0 0 64 60" aria-hidden="true"><ellipse cx="32" cy="55" rx="21" ry="3" fill="#789378" opacity=".16"/><path d="M32 24Q36 7 24 5" fill="none" stroke="#725439" stroke-width="3"/><path d="M32 15Q36 0 52 5Q47 19 32 15" fill="#598957"/><path d="M32 18C12 7 3 31 17 48Q24 56 32 52Q41 56 48 47C61 29 51 8 32 18" fill="'+tones[i%6]+'"/><path d="M18 32Q18 24 24 23" fill="none" stroke="white" stroke-linecap="round" opacity=".56" stroke-width="4"/></svg><b></b><span></span>'
+      button.querySelector('b').textContent = plot.name
+      button.querySelector('span').textContent = plot.cost+' 小时 · '+plot.yieldKg+' kg'
+      button.onclick = () => {
+        if (!excluded.delete(i)) excluded.add(i)
+        reset()
+      }
+      return button
+    }))
+    $('count').textContent = (plots.length-excluded.size)+' 块可选 · '+excluded.size+' 块已排除'
+  }
+  function reset() {
+    $('total').textContent = '—'
+    $('summary').textContent = '仅试算，不会启动游戏。'
+    $('budget').textContent = $('hours').value+' 小时'
+    draw()
+  }
+  function controls() {
+    $('run').disabled = !AutoScript.context.available || running && !job
+    $('reset').disabled = $('hours').disabled = running
+    $('run').textContent = running ? '取消计算' : '计算方案'
+  }
+  AutoScript.subscribe(ctx => {
+    if (!plots) { plots = ctx.snapshot.plots; draw() }
+    controls()
+  })
+  $('reset').onclick = () => { excluded.clear(); reset() }
+  $('hours').oninput = reset
+  let cancel = false
+  $('run').onclick = async () => {
+    if (running) { cancel = true; return }
+    running = true
+    cancel = false
+    controls()
+    reset()
+    $('summary').textContent = '正在计算…'
+    try {
+      let task = await AutoScript.start('harvest.plan', {hours:+$('hours').value, exclude:[...excluded]})
+      job = task.job
+      controls()
+      while (task.state === 'running') {
+        $('summary').textContent = '已计算 '+task.progress+'%'
+        await new Promise(resolve => setTimeout(resolve,300))
+        task = await (cancel ? AutoScript.cancel(job) : AutoScript.poll(job))
+      }
+      if (task.state !== 'done') throw Error(task.state === 'cancelled' ? '已取消' : '计算未完成，请重新试算')
+      const r = task.result
+      running = false
+      draw()
+      r.plots.forEach(i => $('plots').children[i].classList.add('picked'))
+      $('total').textContent = r.kg+' kg'
+      $('summary').textContent = '选中 '+r.plots.length+' 块 · 用时 '+r.hours+' 小时'
+    } catch (e) { $('summary').textContent = e.message }
+    finally {
+      running = false
+      job = null
+      controls()
+      for (const b of $('plots').children) b.disabled = false
+    }
+  }
+</script>

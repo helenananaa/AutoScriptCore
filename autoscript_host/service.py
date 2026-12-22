@@ -11,7 +11,8 @@ from autoscript_core.agent.model import Policy, require
 from autoscript_core.agent.runtime import background
 from autoscript_core.agent.state import Journal
 
-from . import sdk_v2
+from . import sdk_v2, sdk_v3
+from .computation import Workers
 from .control import ManagedControls
 from .node_config import configured
 from .plugins import Registry
@@ -26,11 +27,16 @@ class Workspace:
         self.groups, self.links, self.consoles, self.hubs = {}, {}, {}, {}
         self.manage_plugins = False
         self.controls = None
+        self.apps = {}
+        self.workers = Workers(self.registry.root)
 
     def attach(self, game, keys, views=None, settings=None):
         group = self.plugins[game].bind(self.node, keys, views, self.demo, settings)
-        if self.plugins[game].version_api == sdk_v2.API:
+        if self.plugins[game].version_api >= sdk_v2.API:
             sdk_v2.validate_group(group, keys, observe=self.node is None, demo=self.demo)
+        if self.plugins[game].version_api == 3:
+            package = self.registry.package(game)
+            self.apps.update(dict.fromkeys(keys, package))
         require(list(group.instances) == keys, "插件实例与队列不匹配")
         self.groups[game] = group
         if group.native_hub:
@@ -38,6 +44,17 @@ class Workspace:
         for index, (key, console) in enumerate(group.instances.items()):
             self.links[key] = (index, console.label)
             self.consoles[key] = console
+
+    def application(self, key):
+        require(key in self.apps, "实例没有独立应用")
+        return self.apps[key]
+
+    def compute(self, key, revision, request):
+        package = self.application(key)
+        require(self.node is not None and not self.node.closing, "当前节点未开放计算")
+        sdk_v3.check_request(package.describe(), revision, request)
+        snapshot = self.instance(key, "state") if request["op"] == "start" else None
+        return self.workers.request(key, package, request, snapshot)
 
     def devices(self):
         # Do not send driver resources, ADB serials or native account keys to the browser.
@@ -98,6 +115,8 @@ class Host(Workspace):
             for row in view["profiles"]:
                 name = row["id"]
                 row["index"], row["name"] = self.links[name]
+                if name in self.apps:
+                    row["app"] = self.apps[name].describe()
                 if self.controls and name in self.controls:
                     row["queue_control"] = True
                 if self.demo:
@@ -159,6 +178,7 @@ class Observer(Workspace):
                         "id": key,
                         "index": index,
                         "name": console.label,
+                        "app": self.apps[key].describe() if key in self.apps else None,
                         "game": game,
                         "phase": phase,
                         "detail": detail,
@@ -225,4 +245,5 @@ def serve_host(args):
                     if node.records[key].phase in {"paused", "sleeping", "failed"}:
                         node.wake(key)
         host.manage_plugins = getattr(args, "manage_plugins", False)
+        stack.callback(host.workers.discard)
         yield host

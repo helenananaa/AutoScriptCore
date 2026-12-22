@@ -13,10 +13,10 @@ from autoscript_core import AgentError
 from autoscript_core.agent.model import require
 from autoscript_core.agent.state import atomic_json, fingerprint, lease
 
-from . import sdk_v2
+from . import sdk_v2, sdk_v3
 from .sdk import API, GamePlugin
 
-SUPPORTED = {API: GamePlugin, sdk_v2.API: sdk_v2.GamePlugin}
+SUPPORTED = {API: GamePlugin, sdk_v2.API: sdk_v2.GamePlugin, sdk_v3.API: sdk_v3.GamePlugin}
 
 BUNDLED = Path(__file__).with_name("bundled.json")
 
@@ -40,8 +40,16 @@ def document(path):
 
 
 def manifest(meta):
-    require(type(meta) is dict and set(meta) == {"id", "name", "version", "api"}, "清单格式错误")
-    require(type(meta["api"]) is int and meta["api"] in SUPPORTED, "需要插件 API 1 或 2")
+    require(
+        type(meta) is dict and type(meta.get("api")) is int and meta["api"] in SUPPORTED,
+        "需要插件 API 1、2 或 3",
+    )
+    fields = {"id", "name", "version", "api"}
+    if meta["api"] == 3:
+        fields.update(("frontend", "backend", "files"))
+    require(set(meta) == fields, "清单格式错误")
+    if meta["api"] == 3:
+        sdk_v3.validate(meta)
     key = meta["id"]
     require(
         isinstance(key, str)
@@ -88,7 +96,7 @@ class Registry:
             meta = manifest(item["meta"])
             require(
                 key == meta["id"]
-                and key not in self.entries
+                and (key not in self.entries or meta["api"] == 3)
                 and re.fullmatch("[0-9a-f]{64}", item["hash"]),
                 "插件记录无效",
             )
@@ -97,6 +105,8 @@ class Registry:
         self.revision = fingerprint(state)
 
     def available(self, key):
+        if self.entries[key]["api"] == 3:
+            return (self.package(key).root / "plugin.py").is_file()
         if key not in self.builtins:
             return (self.root / (self.state["installed"][key]["hash"] + ".py")).is_file()
         package, module = self.builtins[key]["module"].split(".")
@@ -109,12 +119,17 @@ class Registry:
             )
         )
 
+    def package(self, key):
+        item = self.state["installed"].get(key)
+        require(item and item["meta"]["api"] == 3, "请在本机安装匹配的 v3 应用")
+        return sdk_v3.Package(item["meta"], item["hash"], self.root / item["hash"])
+
     def catalog(self):
         return [
             {
                 **{k: row[k] for k in ("id", "name", "version", "api")},
                 "available": self.available(key),
-                "bundled": key in self.builtins,
+                "bundled": key in self.builtins and row["api"] != 3,
                 "enabled": key not in self.state["disabled"],
             }
             for key, row in self.entries.items()
@@ -126,24 +141,61 @@ class Registry:
             self.reload()
             require(revision is None or self.revision == revision, "插件列表已变化，请刷新")
             disabled = set(self.state["disabled"])
-            if action == "install":
+            if action in ("install", "replace"):
                 folder = Path(target).resolve(strict=True)
                 meta = manifest(document(folder / "plugin.json"))
                 key = meta["id"]
-                require(key not in self.entries, "插件已存在，拒绝覆盖")
-                source = read(folder / "plugin.py")
+                app = meta["api"] == 3
+                if action == "replace":
+                    require(
+                        app and key in self.entries and self.entries[key]["api"] == 3,
+                        "仅可替换已安装的 v3 应用",
+                    )
+                else:
+                    require(
+                        key not in self.entries
+                        or (app and key in self.builtins and key not in self.state["installed"]),
+                        "插件已存在，拒绝覆盖",
+                    )
+                if app:
+                    digest, files = sdk_v3.snapshot(folder, meta)
+                    source = files["plugin.py"]
+                else:
+                    source = read(folder / "plugin.py")
                 try:
                     compile(source, "plugin.py", "exec")
+                    if app and meta["backend"]:
+                        entry = meta["backend"]["entry"]
+                        compile(files[entry], entry, "exec")
                 except (SyntaxError, ValueError):
                     raise AgentError("入口脚本语法错误") from None
-                digest = hashlib.sha256(source).hexdigest()
-                path = self.root / (digest + ".py")
-                if not path.exists():
-                    with path.open("xb") as f:
-                        f.write(source)
-                require(read(path) == source, "插件副本校验失败")
+                if app:
+                    path = self.root / digest
+                    path.mkdir(exist_ok=True)
+                    require(path.resolve().parent == self.root and not path.is_symlink(), "应用目录无效")
+                    for filename, data in files.items():
+                        if not (path / filename).exists():
+                            with (path / filename).open("xb") as f:
+                                f.write(data)
+                    sdk_v3.Package(meta, digest, path).verify()
+                else:
+                    digest = hashlib.sha256(source).hexdigest()
+                    path = self.root / (digest + ".py")
+                    if not path.exists():
+                        with path.open("xb") as f:
+                            f.write(source)
+                    require(read(path) == source, "插件副本校验失败")
                 self.state["installed"][key] = {"meta": meta, "hash": digest}
                 disabled.add(key)
+            elif action == "remove":
+                require(
+                    target in self.entries and self.entries[target]["api"] == 3, "仅可移除已安装的 v3 应用"
+                )
+                del self.state["installed"][target]
+                if target in self.builtins:
+                    disabled.add(target)
+                else:
+                    disabled.discard(target)
             else:
                 require(action in ("enable", "disable") and target in self.entries, "未知插件或操作")
                 if action == "enable":
@@ -163,13 +215,18 @@ class Registry:
         row = self.entries[key]
         require(type(row["api"]) is int and row["api"] in SUPPORTED, "插件 API 不兼容")
         try:
-            if key in self.builtins:
+            if key in self.builtins and row["api"] != 3:
                 module = importlib.import_module(row["module"])
             else:
                 digest = self.state["installed"][key]["hash"]
-                path = self.root / (digest + ".py")
-                source = read(path)
-                require(hashlib.sha256(source).hexdigest() == digest, "插件副本校验失败")
+                if row["api"] == 3:
+                    package = self.package(key)
+                    path = package.root / "plugin.py"
+                    source = package.verify()["plugin.py"]
+                else:
+                    path = self.root / (digest + ".py")
+                    source = read(path)
+                    require(hashlib.sha256(source).hexdigest() == digest, "插件副本校验失败")
                 # Execute exactly the verified snapshot, never .pyc or the mutable source directory.
                 spec = importlib.util.spec_from_file_location("autoscript_extension_" + key, path)
                 module = importlib.util.module_from_spec(spec)
@@ -177,11 +234,11 @@ class Registry:
             plugin = module.plugin
             require(
                 isinstance(plugin, SUPPORTED[row["api"]])
-                and isinstance(plugin, sdk_v2.GamePlugin) == (row["api"] == sdk_v2.API)
+                and isinstance(plugin, sdk_v2.GamePlugin) == (row["api"] >= sdk_v2.API)
                 and plugin.id == key
                 and type(plugin.version_api) is int
                 and plugin.version_api == row["api"]
-                and (row["api"] != sdk_v2.API or plugin.terminal is None)
+                and (row["api"] < sdk_v2.API or plugin.terminal is None)
                 and callable(plugin.bind)
                 and callable(plugin.demo),
                 "插件入口协议不兼容",
@@ -207,9 +264,9 @@ def main(argv=None):
     cli.add_argument("--plugins-dir", type=Path)
     sub = cli.add_subparsers(dest="action", required=True)
     sub.add_parser("list")
-    for name in ("install", "disable", "enable"):
+    for name in ("install", "replace", "remove", "disable", "enable"):
         command = sub.add_parser(name)
-        command.add_argument("target", help="可信本地目录" if name == "install" else "插件 ID")
+        command.add_argument("target", help="可信本地目录" if name in ("install", "replace") else "插件 ID")
     args = cli.parse_args(argv)
     try:
         registry = Registry(args.plugins_dir)

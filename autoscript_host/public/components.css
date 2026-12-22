@@ -1,0 +1,7 @@
+body { margin: 0; font: 15px/1.55 system-ui, sans-serif; color: var(--text); background: var(--bg); }
+.asc-card { border: 1px solid var(--border); border-radius: 16px; padding: 20px; background: var(--surface); box-shadow: var(--shadow); }
+.asc-title { margin: 0 0 16px; font-size: 18px; }
+.asc-button { background: var(--text); color: var(--surface); font: inherit; border: 0; border-radius: 9px; padding: 9px 20px; cursor: pointer; }
+.asc-button:disabled { opacity: .55; cursor: default; }
+.asc-metric { padding: 12px 16px; border-radius: 12px; color: var(--muted); background: var(--surface-muted); }
+.asc-value { display: block; color: var(--text); font-size: 24px; font-weight: 650; }

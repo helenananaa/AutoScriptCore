@@ -1,6 +1,6 @@
 # AutoScript 插件使用与开发
 
-新接入请使用 [SDK 2.0.0](SDK_V2.zh-CN.md) 和 [v2 示例](examples/orchard_v2/plugin.py)。下文保留默认 v1 入口及兼容说明。
+复用公共页面可选 [SDK 2.0.0](SDK_V2.zh-CN.md) 和 [v2 示例](examples/orchard_v2/plugin.py)。自定义游戏界面、计算方法或后台服务请看 [SDK v3 应用协议](SDK_V3.zh-CN.md) 和 [v3 示例](examples/orchard_v3)。下文保留默认 v1 入口及兼容说明。
 
 ## 本地安装
 
