@@ -70,7 +70,7 @@ if ($Clients -contains $Alas) {
 }
 if ($Clients -contains $Apas) {
     Invoke-LocalBuildStep $Python @('-I','-B','-c',
-        'from autoscript.agent.node import LocalAgent as B; from autoscript_core import LocalAgent as C; assert B is C')
+        'from apas.core_plugin import plugin as v1; from apas.core_plugin_v2 import plugin as v2; assert v1.id == v2.id == "apas"')
 }
 if ($NativeWeb -and -not $SkipWeb) {
     foreach ($client in $Clients) {

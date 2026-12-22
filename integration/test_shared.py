@@ -7,13 +7,11 @@ from pathlib import Path
 from alas_headless.agent.model import Observation as AlasObservation
 from alas_headless.agent.node import LocalAgent
 from alas_headless.runtime_command import RuntimeCommandExecutor as AlasExecutor
-from apas.demo import mixed
-from apas.preferences import configure
-from autoscript.agent.demo import Clock, example
-from autoscript.agent.model import Observation, Policy, Profile
-from autoscript.agent.node import LocalAgent as ApasAgent
-from autoscript.agent.state import Journal
-from autoscript.hub import ConsoleHub
+from apas.core_plugin import plugin as apas_plugin
+from apas.shared import Observation as ApasObservation
+from autoscript_core.agent.demo import Clock, example
+from autoscript_core.agent.model import Observation, Policy, Profile
+from autoscript_core.agent.state import Journal
 from autoscript.runtime_command import RuntimeCommandExecutor as ApasExecutor
 from tests.test_agent_alas import fake_driver as fake_driver  # noqa: PLC0414
 from tests.test_operator_console import instance as instance  # noqa: PLC0414
@@ -25,8 +23,8 @@ import autoscript_core
 
 def test_one_class_identity():
     assert Path(autoscript_core.__file__).resolve().is_relative_to(Path(os.environ["CORE_LIB"]))
-    assert LocalAgent is ApasAgent is autoscript_core.LocalAgent
-    assert Observation is AlasObservation is autoscript_core.Observation
+    assert LocalAgent is autoscript_core.LocalAgent
+    assert Observation is ApasObservation is AlasObservation is autoscript_core.Observation
     assert ApasExecutor is AlasExecutor
 
 
@@ -41,15 +39,14 @@ def test_read_original_alas_journal():
 @windows
 def test_alas_worker_then_apas_inspections(tmp_path, fake_driver):
     clock = Clock(int(time.time()))
-    instances, sample = mixed(tmp_path / "demo", clock=clock)
-    home = sample.drivers["A"]
+    profile, home = apas_plugin.demo(clock)[0]
     entries = [
         (Profile("C", "alas", "ship", "queued", priority=70, enabled=True), fake_driver),
-        (sample.profiles["A"], home),
+        (profile, home),
     ]
     policy = Policy(slots=1, min_session=0, idle_release=30, prewarm=5)
     node = LocalAgent(Journal(tmp_path / "shared", "shared"), policy, entries, clock=clock)
-    hub = configure(ConsoleHub([instances[0], instances[2]], node=node, demo=True))
+    hub = apas_plugin.bind(node, [profile.id], None, True, None).native_hub
     with node.open():
         node.tick()
         assert node.records["C"].phase == "starting"

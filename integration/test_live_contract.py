@@ -188,7 +188,7 @@ def test_managed_mix(tmp_path, fake_driver, slots, monkeypatch, dual):
                 )
                 home = c.get("/apas/api/state/0", headers={"x-console-client": "1"}).json()
                 assert home["view"]["payload"]["runtime"]["goal"] == "foreground"
-                assert home["nodes"][0]["used"] == 1
+                assert "nodes" not in home and view["used"] == 1
             if dual:
                 slot.driver.worker.join(4)
                 node.tick()

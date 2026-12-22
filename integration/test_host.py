@@ -13,7 +13,6 @@ from types import SimpleNamespace
 import pytest
 import uvicorn
 from alas_headless.console.client import Client
-from apas.demo import mixed
 from fastapi.testclient import TestClient
 from textual.widgets import DataTable
 
@@ -185,8 +184,11 @@ def test_managed_terminal_confirmation():
 
 def test_shared_permissions_and_capacity(tmp_path):
     clock = Clock()
-    views, node = mixed(tmp_path, clock=clock)
-    host = Host(node, views[:2], demo=True, registry=Registry(tmp_path / "plugins"))
+    registry = Registry(tmp_path / "plugins")
+    plugins = registry.active()
+    bindings = [pair for game in ("apas", "alas") for pair in plugins[game].demo(clock)]
+    node = LocalAgent(Journal(tmp_path, "demo"), Policy(slots=1), bindings, clock=clock)
+    host = Host(node, demo=True, registry=registry, plugins=plugins)
     app = create_app(host, 25570, api_only=True)
     a, p = {"X-ALAS-Client": "1"}, {"X-Console-Client": "1"}
     with node.open(), TestClient(app, base_url="http://127.0.0.1:25570") as c:
@@ -234,7 +236,8 @@ def test_shared_permissions_and_capacity(tmp_path):
         assert c.post("/api/demo", headers=hdr, json=command).status_code == 200
         assert c.post("/api/demo", headers=hdr, json=command).status_code == 409
         assert c.get("/alas/api/state/0", headers=a).json()["view"]["report"]["state"] == "paused"
-        assert c.get("/apas/api/state/0", headers=p).json()["nodes"][0]["used"] == 1
+        assert "nodes" not in c.get("/apas/api/state/0", headers=p).json()
+        assert c.get("/api/overview", headers=a).json()["used"] == 1
         host.demo = False
         assert c.post("/api/demo", headers=hdr, json=command).status_code == 403
         with pytest.raises(AgentError):

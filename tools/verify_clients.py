@@ -82,9 +82,12 @@ def verify(args, scratch):
 
     # For already migrated checkouts, use the pre-migration ALAS sources
     # for the compatibility record, not another copy of the installed wheel.
+    # APAS keeps offline device helpers, but no longer ships an account agent.
+    standalone_apas = (apas / "apas/lifecycle.py").is_file()
     migrated = all(
         (root / path).read_text(encoding="utf-8") == shim(path)
         for root in (alas / "python/alas_headless", apas / "autoscript")
+        if not (standalone_apas and root == apas / "autoscript")
         for path in EXPORTS
     )
     if migrated:
@@ -172,7 +175,7 @@ with example(Path(os.environ['OLD_JOURNAL'])).open() as node:
     ]
     for path, paths, tests in (
         (apas, (lib, apas), ["tests"]),
-        (alas, (lib, alas / "python", apas), [f"tests/{name}.py" for name in selected]),
+        (alas, (lib, alas / "python", apas, ROOT), [f"tests/{name}.py" for name in selected]),
     ):
         print(f"Testing {path.name}", flush=True)
         env["PYTHONPATH"] = os.pathsep.join(map(str, paths))
