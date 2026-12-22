@@ -1,40 +1,63 @@
 """Loopback API and common static frontend. Native pages are optional extensions."""
 
 import json
+import re
 from pathlib import Path
 from threading import Lock
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 
 from autoscript_core import AgentError
 
+from . import assets
 from .plugins import Registry, unique
 
 STATIC = Path(__file__).parent / "public"
 
 
-def application_html(package):
+def application_html(package, prefix=""):
     ui = package.meta["frontend"]
-    entry = package.verify()[ui["entry"]].decode("utf-8-sig")
+    files = package.verify()
+    if prefix:
+        entry = assets.read(package.root, package.index, ui["entry"]).decode("utf-8-sig")
+    else:
+        entry = files[ui["entry"]].decode("utf-8-sig")
     bridge = (STATIC / "bridge.js").read_text(encoding="utf-8")
     style = ""
     if ui["mode"] == "components":
         style = "".join(
             (STATIC / f).read_text(encoding="utf-8") for f in ("ap-palette.css", "components.css")
         )
-    # A self-contained document with an opaque origin. Never serve plugin assets as host scripts.
+    injection = f"<style>{style}</style><script>{bridge}</script>"
+    head = re.search(r"<head(?:\s[^>]*)?>", entry, flags=re.I) if prefix else None
+    if head:
+        html = entry[: head.end()] + injection + entry[head.end() :]
+    else:
+        html = (
+            '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            + injection
+            + entry
+        )
+    connect = prefix or "'none'"
+    # Opaque origin even for top-level navigation. Only the active bundle can supply resources.
     return HTMLResponse(
-        '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        + f"<style>{style}</style><script>{bridge}</script>"
-        + entry,
+        html,
         headers={
             "Content-Security-Policy": (
-                "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; "
-                "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src blob:; "
+                "sandbox allow-scripts; default-src 'none'; "
+                f"script-src 'unsafe-inline' 'wasm-unsafe-eval' {prefix}; "
+                f"style-src 'unsafe-inline' {prefix}; img-src data: blob: {prefix}; font-src data: {prefix}; "
+                f"connect-src {connect}; media-src blob: {prefix}; worker-src blob:; "
                 "frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
             )
         },
@@ -52,8 +75,11 @@ class LocalOnly:
             return await self.app(scope, receive, send)
         headers = Headers(scope=scope)
         origins = headers.getlist("origin")
+        asset = kind == "http" and scope["method"] == "GET" and scope["path"].startswith("/_assets/")
         allowed = headers.getlist("host") == [self.host] and (
-            origins == ["http://" + self.host] or (not origins and kind == "http")
+            origins == ["http://" + self.host]
+            or (not origins and kind == "http")
+            or (asset and origins == ["null"])
         )
         if scope["path"].startswith("/api/") and kind == "http":
             allowed = allowed and headers.get("x-alas-client") == "1"
@@ -68,14 +94,28 @@ class LocalOnly:
             if message["type"] == "http.response.start":
                 headers_out = message.setdefault("headers", [])
                 custom = scope.get("app_frame") and message["status"] == 200
+                cached = scope.get("app_asset") and message["status"] in (200, 304)
                 headers_out.extend(
                     [
                         (b"x-content-type-options", b"nosniff"),
                         (b"referrer-policy", b"no-referrer"),
-                        (b"cache-control", b"no-store"),
+                        (
+                            b"cache-control",
+                            b"private, max-age=31536000, immutable" if cached else b"no-store",
+                        ),
                     ]
                 )
-                if not custom:
+                if cached:
+                    headers_out.extend(
+                        [
+                            (b"access-control-allow-origin", b"null"),
+                            (
+                                b"content-security-policy",
+                                b"sandbox; default-src 'none'; frame-ancestors 'none'",
+                            ),
+                        ]
+                    )
+                elif not custom:
                     headers_out.append(
                         (
                             b"content-security-policy",
@@ -153,15 +193,37 @@ def create_app(host, port, *, api_only=False):
         return host.instance(key, section)
 
     if not api_only:
+        cache = assets.AssetCache()
 
         @app.get("/_apps/{key}/{revision}")
         def app_frame(key: str, revision: str, request: Request):
             package = host.application(key)
             if revision != package.digest:
                 raise AgentError("应用版本不一致")
+            ui = package.meta["frontend"]
+            if "root" in ui:
+                return RedirectResponse(f"/_assets/{key}/{revision}/{ui['entry']}")
             response = application_html(package)
             request.scope["app_frame"] = True
             return response
+
+        @app.get("/_assets/{key}/{revision}/{name:path}")
+        def app_asset(key: str, revision: str, name: str, request: Request):
+            package = host.application(key)
+            ui = package.meta["frontend"]
+            if revision != package.digest or "root" not in ui or name not in package.index:
+                return Response(status_code=404)
+            if name == ui["entry"]:
+                response = application_html(package, f"http://127.0.0.1:{port}/_assets/{key}/{revision}/")
+                request.scope["app_frame"] = True
+                return response
+            data, status = cache.get(package, name)
+            etag = '"' + package.index[name][1] + '"'
+            headers = {"ETag": etag, "X-AutoScript-Cache": status}
+            request.scope["app_asset"] = True
+            if etag in (v.strip() for v in request.headers.get("if-none-match", "").split(",")):
+                return Response(status_code=304, headers=headers)
+            return Response(data, media_type=assets.TYPES[Path(name).suffix.lower()], headers=headers)
 
     if cluster:
 

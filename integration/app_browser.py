@@ -25,7 +25,20 @@ def run(mode):
         shutil.copytree(Path(__file__).resolve().parents[1] / "examples/orchard_v3", src)
         manifest = src / "plugin.json"
         meta = json.loads(manifest.read_text(encoding="utf8"))
-        meta["frontend"]["mode"] = mode
+        if mode == "bundle":
+            meta["frontend"].update(root="dist")
+            meta["files"].remove("index.html")
+            (src / "engine.py").write_text(
+                "import json,sys,time\njson.load(sys.stdin)\ntime.sleep(20)\nprint(json.dumps({'result':1}))\n"
+            )
+            subprocess.run(
+                ["node", str(Path(__file__).with_name("bundle_browser.mjs")), "build", str(src)],
+                env=dict(os.environ, ALAS_WEB=str(DIST.parent)),
+                check=True,
+                timeout=60,
+            )
+        else:
+            meta["frontend"]["mode"] = mode
         manifest.write_text(json.dumps(meta), encoding="utf8")
         web, tls = port(), port()
         store = init_master(master, 1)
@@ -61,7 +74,16 @@ def run(mode):
         else:
             raise RuntimeError("App registration timeout")
         subprocess.run(
-            ["node", str(Path(__file__).with_suffix(".mjs")), str(web), mode],
+            [
+                "node",
+                str(
+                    Path(__file__).with_name(
+                        "bundle_browser.mjs" if mode == "bundle" else "app_browser.mjs"
+                    )
+                ),
+                str(web),
+                mode,
+            ],
             env=dict(os.environ, ALAS_WEB=str(DIST.parent)),
             check=True,
             timeout=60,
@@ -69,5 +91,5 @@ def run(mode):
 
 
 if __name__ == "__main__":
-    run("custom")
-    run("components")
+    for mode in sys.argv[1:] or ("custom", "components"):
+        run(mode)

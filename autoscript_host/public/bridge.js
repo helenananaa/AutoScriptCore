@@ -41,7 +41,13 @@
     node.textContent = text
     return node
   }
+  async function compute(payload) {
+    const task = await request('compute', payload)
+    // Existing 3.0 clients poll while state is running.
+    return task.state === 'queued' ? { ...task, state: 'running', queued: true } : task
+  }
   window.AutoScript = Object.freeze({
+    version: '3.1.0',
     ready,
     get context() { return current },
     subscribe(listener) {
@@ -54,9 +60,9 @@
     navigate: (view) => request('navigate', view),
     preview: (revision, changes) => request('preview', { revision, changes }),
     save: (revision, changes) => request('save', { revision, changes }),
-    start: (method, params = {}) => request('compute', { op: 'start', method, params }),
-    poll: (job) => request('compute', { op: 'poll', job }),
-    cancel: (job) => request('compute', { op: 'cancel', job }),
+    start: (method, params = {}) => compute({ op: 'start', method, params }),
+    poll: (job) => compute({ op: 'poll', job }),
+    cancel: (job) => compute({ op: 'cancel', job }),
     ui: Object.freeze({
       button(label, click) {
         const node = element('button', label, 'asc-button')

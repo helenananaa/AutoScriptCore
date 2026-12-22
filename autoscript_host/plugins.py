@@ -13,7 +13,7 @@ from autoscript_core import AgentError
 from autoscript_core.agent.model import require
 from autoscript_core.agent.state import atomic_json, fingerprint, lease
 
-from . import sdk_v2, sdk_v3
+from . import assets, sdk_v2, sdk_v3
 from .sdk import API, GamePlugin
 
 SUPPORTED = {API: GamePlugin, sdk_v2.API: sdk_v2.GamePlugin, sdk_v3.API: sdk_v3.GamePlugin}
@@ -91,6 +91,7 @@ class Registry:
             "插件注册表无效",
         )
         self.state = state
+        self.packages = {}
         self.entries = dict(self.builtins)
         for key, item in state["installed"].items():
             meta = manifest(item["meta"])
@@ -122,7 +123,9 @@ class Registry:
     def package(self, key):
         item = self.state["installed"].get(key)
         require(item and item["meta"]["api"] == 3, "请在本机安装匹配的 v3 应用")
-        return sdk_v3.Package(item["meta"], item["hash"], self.root / item["hash"])
+        if key not in self.packages:
+            self.packages[key] = sdk_v3.Package(item["meta"], item["hash"], self.root / item["hash"])
+        return self.packages[key]
 
     def catalog(self):
         return [
@@ -170,6 +173,8 @@ class Registry:
                 except (SyntaxError, ValueError):
                     raise AgentError("入口脚本语法错误") from None
                 if app:
+                    if "root" in meta["frontend"]:
+                        digest = assets.install(folder, meta["frontend"], digest, files, self.root)
                     path = self.root / digest
                     path.mkdir(exist_ok=True)
                     require(path.resolve().parent == self.root and not path.is_symlink(), "应用目录无效")

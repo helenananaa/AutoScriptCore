@@ -105,10 +105,11 @@ class Agent:
         # Never dispatch during the window between a revoked assignment and durable stop.
         with self.lock, self.node.synchronized(), self.store.transaction() as (s, db):
             maintenance = (self.root / "PAUSE").exists()
+            frozen = {k for k in self.host.apps if maintenance or not s["plans"][k]["granted"]}
+            if frozen:
+                self.host.workers.discard_keys(frozen)
             for key, plan in s["plans"].items():
                 r = self.node.records[key]
-                if key in self.host.apps and (maintenance or not plan["granted"]):
-                    self.host.workers.discard(key)
                 if r.phase == "failed" and not r.token and (plan["release"] or key in s["pauses"].values()):
                     self.node.pause(key)
                 if maintenance:
@@ -172,6 +173,9 @@ class Agent:
                         old["paused"] = True
                         old.pop("initial", None)
                     old.update(new)
+                frozen = {k for k in self.host.apps if not s["plans"][k]["granted"]}
+                if frozen:
+                    self.host.workers.discard_keys(frozen)
                 for cid in reply["ack"]:
                     s["out"].pop(cid, None)
                 s["cursor"] = reply["cursor"]

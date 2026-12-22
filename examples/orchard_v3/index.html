@@ -99,7 +99,7 @@
       job = task.job
       controls()
       while (task.state === 'running') {
-        $('summary').textContent = '已计算 '+task.progress+'%'
+        $('summary').textContent = task.queued ? '等待计算 · 排队第 '+task.position+' 位' : '已计算 '+task.progress+'%'
         await new Promise(resolve => setTimeout(resolve,300))
         task = await (cancel ? AutoScript.cancel(job) : AutoScript.poll(job))
       }

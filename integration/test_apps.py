@@ -174,8 +174,9 @@ def test_cancel_timeout_and_crash(tmp_path):
             return host.compute("garden", host.application("garden").digest, request)
 
         job = compute(START)["job"]
-        with pytest.raises(AgentError):
-            compute(START)
+        queued = compute(START)
+        assert queued["state"] == "queued" and queued["position"] == 1
+        assert compute(dict(op="cancel", job=queued["job"]))["state"] == "cancelled"
         assert compute(dict(op="cancel", job=job))["state"] == "cancelled"
         host.workers.jobs[job].thread.join(3)
         for request, expected in [(START, "timeout"), (dict(START, params={}), "failed")]:

@@ -1,6 +1,8 @@
 # AutoScript 插件使用与开发
 
-复用公共页面可选 [SDK 2.0.0](SDK_V2.zh-CN.md) 和 [v2 示例](examples/orchard_v2/plugin.py)。自定义游戏界面、计算方法或后台服务请看 [SDK v3 应用协议](SDK_V3.zh-CN.md) 和 [v3 示例](examples/orchard_v3)。下文保留默认 v1 入口及兼容说明。
+复用公共页面可选 [SDK 2.0.0](SDK_V2.zh-CN.md) 和 [v2 示例](examples/orchard_v2/plugin.py)。自定义游戏界面、计算方法或后台服务请看 [SDK v3.1 应用协议](SDK_V3.zh-CN.md) 和 [v3 单文件示例](examples/orchard_v3)。下文保留默认 v1 入口及兼容说明。
+
+v3.1 保留清单中的 `"api": 3`。前端可以通过 [frontend.root](SDK_V3.zh-CN.md#静态资源目录) 指定 Vue 或 React 的构建目录。运行方通过 [compute.json](SDK_V3.zh-CN.md#计算并发和等待队列) 设置本机计算并发和等待容量，这份配置不随插件发布。
 
 ## 本地安装
 

@@ -9,6 +9,7 @@ export function mountApplication(body, row, go) {
   frame.className = 'app-frame'
   frame.src = '/_apps/' + encodeURIComponent(id) + '/' + app.revision
   let port, current, context, closed = false, busy = false
+  let computing = 0, tail = Promise.resolve()
   function fallback() {
     if (closed || port) return
     const link = el('button', '返回公共总览')
@@ -46,7 +47,24 @@ export function mountApplication(body, row, go) {
     port.onmessage = async ({ data }) => {
       if (closed || !Number.isSafeInteger(data?.id)) return
       const id = data.id
-      if (busy) return port.postMessage({ id, error: '请等待前一个请求完成' })
+      if (busy || (computing && data.op !== 'compute')) return port.postMessage({ id, error: '请等待前一个请求完成' })
+      if (data.op === 'compute') {
+        if (computing >= 16) return port.postMessage({ id, error: '应用请求过多' })
+        computing++
+        // A Node accepts one wire command at a time. Serialize acknowledgements, not computations.
+        tail = tail.then(async () => {
+          try {
+            if (closed) return
+            const value = await dispatch('compute', data.payload)
+            if (!closed) port.postMessage({ id, value })
+          } catch (e) {
+            if (!closed) port.postMessage({ id, error: e.message })
+          } finally {
+            computing--
+          }
+        })
+        return
+      }
       busy = true
       try {
         const value = await dispatch(data.op, data.payload)

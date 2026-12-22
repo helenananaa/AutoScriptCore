@@ -12,6 +12,8 @@ from uuid import uuid4
 
 from autoscript_core.agent.model import require
 
+from .plugins import document
+
 
 class Job:
     def __init__(self, key, package, registry, payload):
@@ -24,9 +26,9 @@ class Job:
         self.process = None
         self.service = package.meta["backend"].get("mode") == "service"
         self.idle = None
-        self.status = dict(job=self.id, state="running", progress=0)
+        self.status = dict(job=self.id, state="queued", progress=0)
         self.ended = None
-        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread = None
 
     def read(self):
         with self.lock:
@@ -155,59 +157,114 @@ class Job:
 
 
 class Workers:
+    """The operator owns the limits. Dispatch the oldest eligible request, even without pollers."""
+
     def __init__(self, root):
         self.root = root
         self.jobs = {}
+        self.running = {}
+        self.waiting = {}
         self.lock = threading.Lock()
         self.closed = False
+        path = root / "compute.json"
+        config = document(path) if path.exists() else {}
+        require(
+            type(config) is dict and set(config) <= {"max_parallel", "per_instance", "max_waiting"},
+            "计算队列配置无效",
+        )
+        self.limit = config.get("max_parallel", 4)
+        self.per_instance = config.get("per_instance", 1)
+        self.capacity = config.get("max_waiting", 64)
+        require(
+            type(self.limit) is int
+            and 1 <= self.limit <= 64
+            and type(self.per_instance) is int
+            and 1 <= self.per_instance <= self.limit
+            and type(self.capacity) is int
+            and 0 <= self.capacity <= 256,
+            "计算并发或队列上限无效",
+        )
+
+    def _eligible(self, key):
+        return (
+            len(self.running) < self.limit
+            and sum(j.key == key for j in self.running.values()) < self.per_instance
+        )
+
+    def _dispatch(self):
+        for job in list(self.waiting.values()):
+            if self.closed or len(self.running) >= self.limit:
+                break
+            if not self._eligible(job.key):
+                continue
+            del self.waiting[job.id]
+            idle = [j for j in self.jobs.values() if j.id not in self.running and j.idle]
+            for previous in idle:
+                if previous.key == job.key and previous.package == job.package:
+                    job.process = previous.take()
+                    break
+            if not job.process and len(self.running) + len(idle) >= self.limit:
+                idle[0].retire()
+            self.running[job.id] = job
+            job.status = dict(job=job.id, state="running", progress=0)
+            job.thread = threading.Thread(target=self._run, args=(job,), daemon=True)
+            job.thread.start()
+
+    def _run(self, job):
+        try:
+            job.run()
+        finally:
+            with self.lock:
+                self.running.pop(job.id)
+                self._dispatch()
 
     def request(self, key, package, request, snapshot=None):
         with self.lock:
             require(not self.closed, "计算服务已关闭")
-            self.jobs = {
-                k: j for k, j in self.jobs.items() if j.ended is None or time.monotonic() - j.ended < 300
-            }
+            finished = [j for j in self.jobs.values() if j.id not in self.running and j.ended is not None]
+            for i, old in enumerate(finished):
+                if time.monotonic() - old.ended >= 300 or len(finished) - i > 128:
+                    old.retire()
+                    del self.jobs[old.id]
             if request["op"] == "start":
-                active = [j for j in self.jobs.values() if j.thread.is_alive()]
-                require(len(active) < 4 and all(j.key != key for j in active), "计算进程繁忙")
+                require(self._eligible(key) or len(self.waiting) < self.capacity, "计算等待队列已满")
                 job = Job(
                     key,
                     package,
                     self.root,
                     dict(method=request["method"], params=request["params"], snapshot=snapshot),
                 )
-                idle = [j for j in self.jobs.values() if j not in active and j.idle]
-                for previous in idle:
-                    if previous.key == key and previous.package == package:
-                        job.process = previous.take()
-                        break
-                if not job.process and len(active) + len(idle) >= 4:
-                    idle[0].retire()
-                if len(self.jobs) >= 128:
-                    oldest = next(j for j in self.jobs.values() if not j.thread.is_alive())
-                    oldest.retire()
-                    del self.jobs[oldest.id]
-                self.jobs[job.id] = job
-                job.thread.start()
+                self.jobs[job.id] = self.waiting[job.id] = job
+                self._dispatch()
             else:
                 job = self.jobs.get(request["job"])
                 require(job and job.key == key and job.package == package, "计算任务不存在或已过期")
                 if request["op"] == "cancel":
+                    if self.waiting.pop(job.id, None):
+                        job.payload = None
                     job.finish("cancelled")
-            return job.read()
+            status = job.read()
+            if job.id in self.waiting:
+                status["position"] = list(self.waiting).index(job.id) + 1
+            return status
 
     def close(self):
         self.discard()
 
     def discard(self, key=None):
+        self.discard_keys(None if key is None else {key})
+
+    def discard_keys(self, keys):
         with self.lock:
-            if key is None:
+            if keys is None:
                 self.closed = True
-            jobs = [j for j in self.jobs.values() if key is None or j.key == key]
-            for job in jobs:
-                job.finish("cancelled")
-                job.retire()
-                del self.jobs[job.id]
-        if key is None:
-            for job in jobs:
+            for job in list(self.jobs.values()):
+                if keys is None or job.key in keys:
+                    self.waiting.pop(job.id, None)
+                    job.finish("cancelled")
+                    job.retire()
+                    del self.jobs[job.id]
+            active = list(self.running.values())
+        if keys is None:
+            for job in active:
                 job.thread.join(2)

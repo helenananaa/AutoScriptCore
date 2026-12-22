@@ -4,14 +4,15 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from autoscript_core.agent.model import require
 
-from . import sdk_v2
+from . import assets, sdk_v2
 
 API = 3
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 MAX_PACKAGE = 16 * 1024 * 1024
 
 
@@ -32,11 +33,13 @@ def validate(meta):
     ui = meta["frontend"]
     engine = meta["backend"]
     require(
-        type(ui) is dict and set(ui) == {"mode", "entry"} and ui["mode"] in ("components", "custom"),
+        type(ui) is dict
+        and set(ui) - {"root"} == {"mode", "entry"}
+        and ui["mode"] in ("components", "custom"),
         "应用前端声明无效",
     )
     files = meta["files"]
-    require(type(files) is list and 2 <= len(files) <= 128, "应用文件列表无效")
+    require(type(files) is list and 1 <= len(files) <= 128, "应用文件列表无效")
     for name in files:
         require(
             type(name) is str
@@ -48,7 +51,13 @@ def validate(meta):
             "应用文件须为独立文件名",
         )
     require(len(set(f.lower() for f in files)) == len(files), "重复的应用文件")
-    require("plugin.py" in files and ui["entry"] in files and ui["entry"].endswith(".html"), "缺少应用入口")
+    if "root" in ui:
+        assets.relative(ui["root"])
+        assets.relative(ui["entry"])
+        require("/" not in ui["entry"], "HTML 入口须在构建目录顶层")
+    else:
+        require(ui["entry"] in files, "缺少应用入口")
+    require("plugin.py" in files and ui["entry"].endswith(".html"), "缺少应用入口")
     if engine is not None:
         require(
             type(engine) is dict
@@ -88,7 +97,8 @@ def snapshot(root, meta):
         require(remaining >= 0, "应用包超过 16 MiB")
         digest.update(hashlib.sha256(data).digest())
         files[name] = data
-    files[meta["frontend"]["entry"]].decode("utf-8-sig")
+    if "root" not in meta["frontend"]:
+        files[meta["frontend"]["entry"]].decode("utf-8-sig")
     return digest.hexdigest(), files
 
 
@@ -98,15 +108,28 @@ class Package:
     digest: str
     root: Path
 
+    @cached_property
+    def index(self):
+        require("root" in self.meta["frontend"], "应用未声明静态目录")
+        code_digest, _ = snapshot(self.root, self.meta)
+        return assets.load_index(self.root, code_digest, self.digest)
+
     def verify(self):
+        expected = set(self.meta["files"])
+        bundled = "root" in self.meta["frontend"]
+        if bundled:
+            expected.update((".web", ".index"))
         require(
             self.root.resolve().parent == self.root.parent
             and not self.root.is_symlink()
-            and {p.name for p in self.root.iterdir()} == set(self.meta["files"]),
+            and {p.name for p in self.root.iterdir()} == expected,
             "应用包目录与清单不一致",
         )
         digest, files = snapshot(self.root, self.meta)
-        require(digest == self.digest, "应用包校验失败")
+        if bundled:
+            assets.load_index(self.root, digest, self.digest)
+        else:
+            require(digest == self.digest, "应用包校验失败")
         return files
 
     def describe(self):
